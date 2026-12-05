@@ -14,6 +14,7 @@ import java.net.URL
 /** „Провери за нова версия“: последният Release в GitHub → изтегляне → инсталиране. */
 object Updater {
     const val REPO = "ivo831012/gotvarnik"
+    const val PAGE = "https://github.com/$REPO/releases/latest"
 
     data class Release(val versionName: String, val code: Int, val apkUrl: String, val sizeMb: Double)
 
@@ -25,7 +26,7 @@ object Updater {
         c.connectTimeout = 15000; c.readTimeout = 15000
         when (c.responseCode) {
             200 -> {}
-            404 -> throw UpdateException("Не намирам версии за изтегляне. Репото в GitHub трябва да е публично, за да се обновява от приложението.")
+            404 -> throw UpdateException("Провери на страницата с версиите в GitHub.")
             else -> throw UpdateException("GitHub отговори с код ${c.responseCode}. Опитай пак по-късно.")
         }
         val o = JSONObject(c.inputStream.bufferedReader().readText())

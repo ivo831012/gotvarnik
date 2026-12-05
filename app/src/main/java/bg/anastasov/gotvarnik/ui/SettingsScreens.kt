@@ -216,6 +216,7 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
 @Composable
 private fun UpdateCard(m: AppModel) {
     val c = LocalColors.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val st = m.update
     Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -232,7 +233,7 @@ private fun UpdateCard(m: AppModel) {
                 Txt(
                     when (st) {
                         UpdateState.Checking -> "Проверявам в GitHub…"
-                        is UpdateState.Failed -> st.msg
+                        is UpdateState.Failed -> st.msg + " Сега: ${BuildConfig.VERSION_NAME}"
                         is UpdateState.Available -> "%.1f MB · инсталира се върху тази".format(st.r.sizeMb).replace('.', ',')
                         else -> "Сега: ${BuildConfig.VERSION_NAME}"
                     }, T.caption, if (st is UpdateState.Failed) c.danger else c.inkMuted,
@@ -248,6 +249,10 @@ private fun UpdateCard(m: AppModel) {
         when (st) {
             is UpdateState.Available -> PillButton("Изтегли и инсталирай", { m.installUpdate(st.r) }, Modifier.fillMaxWidth(), icon = Ic.download)
             is UpdateState.Downloading, UpdateState.Checking -> {}
+            is UpdateState.Failed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Отвори в GitHub", { uri.openUri(bg.anastasov.gotvarnik.sys.Updater.PAGE) }, Modifier.weight(1.4f), icon = Ic.download)
+                PillButton("Пак", { m.checkUpdate() }, Modifier.weight(1f), kind = BtnKind.Soft, icon = Ic.refresh)
+            }
             else -> PillButton("Провери за нова версия", { m.checkUpdate() }, Modifier.fillMaxWidth(), kind = BtnKind.Soft, icon = Ic.refresh)
         }
     }
