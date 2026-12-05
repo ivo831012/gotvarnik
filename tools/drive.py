@@ -39,14 +39,13 @@ def tap_text(txt, nth=0):
     print("НЕ НАМЕРИХ:", txt, flush=True)
     return False
 
-def share_text(text):
-    subprocess.run(["adb", "shell", "am", "start", "-a", "android.intent.action.SEND", "-t", "text/plain",
-                    "-n", f"{PKG}/.MainActivity", "--es", "android.intent.extra.TEXT", text.replace(" ", "\\ ").replace("\n", "\\n")
-                    .replace("(", "\\(").replace(")", "\\)").replace("'", "\\'").replace('"', '\\"').replace("&", "\\&").replace(";", "\;")])
+def share_text(path):
+    subprocess.run(["adb", "push", path, "/data/local/tmp/r.txt"], capture_output=True)
+    subprocess.run(["adb", "shell", 'am start -a android.intent.action.SEND -t text/plain -n %s/.MainActivity --es android.intent.extra.TEXT "$(cat /data/local/tmp/r.txt)"' % PKG])
     time.sleep(4)
 
-BANICA = open(os.path.join(os.path.dirname(__file__), "banica.txt"), encoding="utf-8").read()
-KARFIOL = open(os.path.join(os.path.dirname(__file__), "karfiol.txt"), encoding="utf-8").read()
+BANICA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "banica.txt")
+KARFIOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "karfiol.txt")
 
 def run(prefix):
     sh("pm", "clear", PKG)
@@ -60,14 +59,12 @@ def run(prefix):
     tap_text("Готвя"); shot(f"{prefix}06-gotvya")
     tap_text("Следваща стъпка"); shot(f"{prefix}07-gotvya2")
     sh("input", "keyevent", "4"); time.sleep(1)
-    tap_text("Назад", 0) if False else None
     share_text(KARFIOL); tap_text("За пазаруване")
     sh("input", "keyevent", "4"); time.sleep(1.5); shot(f"{prefix}08-nachalo")
     tap_text("Пазаруване"); shot(f"{prefix}09-pazaruvane")
     tap_text("Яйца"); tap_text("Сирене"); shot(f"{prefix}10-otmetki")
     tap_text("Настройки"); shot(f"{prefix}11-nastroiki")
-    tap_text("Рецепти"); time.sleep(1); tap_text("Баница"); tap_text("Сподели", 0) or None
-    sh("input", "keyevent", "4"); time.sleep(1)
+    tap_text("Рецепти"); time.sleep(1); tap_text("Баница"); sh("input", "keyevent", "4")
 
 run("svetla-")
 sh("cmd", "uimode", "night", "yes"); time.sleep(2)
