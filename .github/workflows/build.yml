@@ -30,7 +30,13 @@ jobs:
           ls -la app/src/main/res/font
 
       - name: Билд
-        run: gradle --no-daemon assembleRelease
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Липсва тайната KEYSTORE_PASSWORD (Settings → Secrets and variables → Actions)"; exit 1
+          fi
+          gradle --no-daemon assembleRelease
 
       - name: Име на APK
         run: |

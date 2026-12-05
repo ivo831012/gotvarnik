@@ -21,9 +21,11 @@ android {
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("keystore/gotvarnik.jks")
-            storePassword = "gotvarnik2026"
+            // паролата е в GitHub → Settings → Secrets → KEYSTORE_PASSWORD
+            val pass = System.getenv("KEYSTORE_PASSWORD") ?: ""
+            storePassword = pass
             keyAlias = "gotvarnik"
-            keyPassword = "gotvarnik2026"
+            keyPassword = pass
         }
     }
 
