@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun App(m: AppModel) {
@@ -156,7 +158,7 @@ private fun NavTab(label: String, icon: androidx.compose.ui.graphics.vector.Imag
     val bg by animateColorAsState(if (selected) c.primary else Color.Transparent, label = "tab")
     val fg by animateColorAsState(if (selected) c.onPrimary else c.onNav, label = "tabfg")
     Row(
-        modifier.press(onClick).clip(Pill).background(bg).padding(vertical = 12.dp, horizontal = 8.dp),
+        modifier.semantics { contentDescription = label }.press(onClick).clip(Pill).background(bg).padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, fg, 18.dp)

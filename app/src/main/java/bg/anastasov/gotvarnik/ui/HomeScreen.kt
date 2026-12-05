@@ -156,7 +156,7 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
                             }
                         }
                     }
-                    Txt(r.title, T.bodyStrong.copy(fontWeight = T.heading.fontWeight), c.ink, Modifier.weight(1f, fill = false), maxLines = 3)
+                    Txt(r.title, T.bodyStrong.copy(fontWeight = T.heading.fontWeight), c.ink, maxLines = 3)
                     val sub = listOfNotNull(r.shortTime, "${r.realIngredients.size} продукта".takeIf { r.realIngredients.isNotEmpty() }).joinToString(" · ")
                     if (sub.isNotEmpty()) Txt(sub, T.caption, c.inkMuted, maxLines = 1)
                 }

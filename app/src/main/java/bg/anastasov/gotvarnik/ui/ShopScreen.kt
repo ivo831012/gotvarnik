@@ -89,9 +89,11 @@ fun ShopScreen(m: AppModel) {
                         CheckDot(on, 24.dp)
                         Column(Modifier.weight(1f)) {
                             Txt(it.name, T.bodyStrong, if (on) c.inkMuted else c.ink, strike = on)
+                            val longQty = it.qty.length > 16
+                            if (longQty) Txt(it.qty, T.caption, if (on) c.inkMuted else c.primaryText)
                             if (it.from.size > 1) Txt(it.from.joinToString(" · "), T.caption, c.inkMuted, maxLines = 1)
                         }
-                        if (it.qty.isNotEmpty()) Txt(it.qty, T.labelBold, if (on) c.inkMuted else c.primaryText, Modifier.weight(0.7f, fill = false), align = TextAlign.End)
+                        if (it.qty.isNotEmpty() && it.qty.length <= 16) Txt(it.qty, T.labelBold, if (on) c.inkMuted else c.primaryText, Modifier.weight(0.7f, fill = false), align = TextAlign.End)
                     }
                     if (i < items.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
                 }

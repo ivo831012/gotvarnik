@@ -63,7 +63,7 @@ def run(prefix):
     sh("input", "keyevent", "4"); time.sleep(1); sh("input", "keyevent", "4"); time.sleep(1.5); shot(f"{prefix}08-nachalo")
     tap_text("Пазаруване"); shot(f"{prefix}09-pazaruvane")
     tap_text("Яйца"); tap_text("Сирене"); shot(f"{prefix}10-otmetki")
-    tap_text("Настройки"); shot(f"{prefix}11-nastroiki")
+    tap_text("Настройки"); shot(f"{prefix}11-nastroiki"); sh("input","swipe","500","1800","500","600"); shot(f"{prefix}12-nastroiki-dolu")
     tap_text("Рецепти"); time.sleep(1); tap_text("Баница"); sh("input", "keyevent", "4")
 
 run("svetla-")
