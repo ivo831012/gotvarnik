@@ -108,7 +108,7 @@ fun App(m: AppModel) {
                     Txt("Добави рецепта", T.title, c.ink)
                     Txt("Google Docs, PDF, Word или текст", T.caption, c.inkMuted)
                 }
-                SheetOption(Ic.fileAdd, "Избери файлове", "Drive → папката → маркирай една или няколко", pickFiles)
+                SheetOption(Ic.fileAdd, "Избери файлове", "Drive → папката → маркирай една или няколко", onClick = pickFiles)
                 if (m.settings.folderId.isNotEmpty()) {
                     SheetOption(Ic.refresh, "Обнови от папката", "Новите рецепти в „${m.settings.folderName}“") { addSheet = false; m.refresh() }
                 } else {

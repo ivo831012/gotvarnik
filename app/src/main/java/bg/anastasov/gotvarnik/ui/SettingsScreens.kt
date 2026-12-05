@@ -149,7 +149,7 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
                             Modifier.size(44.dp).press({ m.updateSettings { it.copy(palette = i) } }, scaleTo = 0.9f)
-                                .border(ring, c.ink, CircleShape).padding(5.dp).clip(CircleShape).background(col),
+                                .then(if (ring > 0.5.dp) Modifier.border(ring, c.ink, CircleShape) else Modifier).padding(5.dp).clip(CircleShape).background(col),
                         )
                         Txt(name, T.caption, if (sel) c.ink else c.inkMuted)
                     }

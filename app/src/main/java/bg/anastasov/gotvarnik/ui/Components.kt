@@ -191,7 +191,7 @@ fun BottomSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable Co
 }
 
 @Composable
-fun SheetOption(icon: ImageVector, title: String, sub: String, onClick: () -> Unit, danger: Boolean = false) {
+fun SheetOption(icon: ImageVector, title: String, sub: String, danger: Boolean = false, onClick: () -> Unit) {
     val c = LocalColors.current
     Row(
         Modifier.fillMaxWidth().press(onClick).card(c, R18, 3.dp).padding(14.dp),
