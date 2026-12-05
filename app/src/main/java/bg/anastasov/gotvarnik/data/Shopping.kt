@@ -14,7 +14,7 @@ data class ShopItem(
 
 /** Количества: мащабиране (×2) и сумиране на еднакви продукти. */
 object Qty {
-    private const val NUM = """(\d+(?:[.,]\d+)?(?:/\d+)?|½|¼|¾|⅓|⅔)"""
+    private const val NUM = """(\d+\s+\d+/\d+|\d+(?:[.,]\d+)?(?:/\d+)?|½|¼|¾|⅓|⅔)"""
     private val numRx = Regex(NUM)
     private val rangeRx = Regex("""^(?:около\s+|~\s*|към\s+)?$NUM(?:\s*[–-]\s*$NUM)?\s*(.*)$""", RegexOption.IGNORE_CASE)
 
@@ -22,6 +22,8 @@ object Qty {
         when (s) {
             "½" -> return 0.5; "¼" -> return 0.25; "¾" -> return 0.75; "⅓" -> return 1.0 / 3; "⅔" -> return 2.0 / 3
         }
+        val mixed = Regex("""^(\d+)\s+(\d+/\d+)$""").matchEntire(s.trim())
+        if (mixed != null) return (mixed.groupValues[1].toDouble()) + (parseNum(mixed.groupValues[2]) ?: return null)
         if (s.contains('/')) {
             val (a, b) = s.split('/')
             val bb = b.toDoubleOrNull() ?: return null
@@ -54,8 +56,10 @@ object Qty {
     /** Основната част на количеството, без бележките в скоби. */
     fun main(q: String): String = q.substringBefore('(').trim().trimEnd(',', ';').trim()
 
-    fun scale(q: String, k: Int): String {
-        if (k == 1) return q
+    fun scale(q: String, k: Int): String = scale(q, k.toDouble())
+
+    fun scale(q: String, k: Double): String {
+        if (abs(k - 1.0) < 1e-9) return q
         return numRx.replace(q) { m -> parseNum(m.value)?.let { fmt(it * k) } ?: m.value }
     }
 
@@ -125,4 +129,8 @@ object Shopping {
         }
         return acc.map { (key, a) -> ShopItem(key, a.name, Qty.sum(a.parts), a.from.toList()) }
     }
+
+    /** Всичко за купуване: от рецептите + ръчно добавените („x:хляб“). */
+    fun full(recipes: List<Recipe>, shop: ShopState): List<ShopItem> =
+        build(recipes, shop.selection) + shop.extra.map { ShopItem("x:$it", it, "", emptyList()) }
 }

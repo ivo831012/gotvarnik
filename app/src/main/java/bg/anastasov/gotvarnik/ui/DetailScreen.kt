@@ -39,7 +39,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import bg.anastasov.gotvarnik.data.Classify
+import bg.anastasov.gotvarnik.data.Qty
 import bg.anastasov.gotvarnik.data.Recipe
+import bg.anastasov.gotvarnik.sys.Photos
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import kotlin.math.roundToInt
 import bg.anastasov.gotvarnik.share.Sharer
 
 @Composable
@@ -51,20 +60,40 @@ fun DetailScreen(m: AppModel, r: Recipe) {
     var done by remember(r.id) { mutableStateOf(setOf<Int>()) }
     var sheet by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var photoSheet by remember { mutableStateOf(false) }
+    var menuSheet by remember { mutableStateOf(false) }
+    val u = m.u(r.id)
+    val base = remember(r.id) { Classify.portions(r) }
+    var portions by rememberSaveable(r.id) { mutableStateOf(base ?: 1) }
+    val k = if (base != null) portions.toDouble() / base else portions.toDouble()
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) m.setPhoto(r.id, Photos.cameraUri(ctx)) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { m.setPhoto(r.id, it) } }
+    val photo = rememberPhoto(u.photo, 1200)
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
             // шапка
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                    .background(c.header).statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+                    .background(c.header).padding(bottom = 24.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoundIconButton(Ic.back, { m.back() }, c.onHeader.copy(alpha = 0.18f), c.onHeader)
-                    Spacer(Modifier.weight(1f))
-                    RoundIconButton(Ic.share, { sheet = true }, c.onHeader.copy(alpha = 0.18f), c.onHeader)
+                Box(Modifier.fillMaxWidth()) {
+                    if (photo != null) {
+                        Image(photo, null, Modifier.fillMaxWidth().height(260.dp), contentScale = ContentScale.Crop)
+                        Box(Modifier.fillMaxWidth().height(260.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, Color.Transparent, c.header))))
+                    }
+                    Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val btnBg = if (photo != null) Color.Black.copy(alpha = 0.35f) else c.onHeader.copy(alpha = 0.18f)
+                        val btnFg = if (photo != null) Color.White else c.onHeader
+                        RoundIconButton(Ic.back, { m.back() }, btnBg, btnFg)
+                        Spacer(Modifier.weight(1f))
+                        RoundIconButton(if (u.fav) Ic.heartFill else Ic.heart, { m.toggleFav(r.id) }, btnBg, if (u.fav) Color(0xFFFF6B7A) else btnFg)
+                        RoundIconButton(Ic.camera, { photoSheet = true }, btnBg, btnFg)
+                        RoundIconButton(Ic.share, { sheet = true }, btnBg, btnFg)
+                    }
                 }
-                Spacer(Modifier.height(14.dp))
+                Column(Modifier.padding(start = 20.dp, end = 16.dp)) {
+                Spacer(Modifier.height(if (photo != null) 0.dp else 14.dp))
                 Txt(r.title, T.big, c.onHeader)
                 if (r.meta.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -78,6 +107,46 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                     }
                 }
                 r.intro.forEach { Spacer(Modifier.height(8.dp)); Txt(it, T.body, c.onHeader.copy(alpha = 0.92f)) }
+                if (u.rating > 0 || u.lastCooked > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (u.rating > 0) Box(Modifier.clip(Pill).background(c.surface).padding(horizontal = 10.dp, vertical = 6.dp)) { Stars(u.rating, 16.dp) }
+                        if (u.lastCooked > 0) Txt(agoText(u.lastCooked).replaceFirstChar { it.uppercase() }, T.labelBold, c.onHeader.copy(alpha = 0.9f))
+                    }
+                }
+                }
+            }
+
+            if (u.note.isNotEmpty()) {
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().clip(R22).background(c.primarySoft).padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Ic.pencil, c.onPrimarySoft, 20.dp)
+                    Column {
+                        Txt("ТВОЯТА БЕЛЕЖКА", T.kicker, c.onPrimarySoft)
+                        Txt(u.note, T.body, c.ink)
+                    }
+                }
+            }
+
+            // порции
+            if (r.realIngredients.isNotEmpty()) {
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().card(c, R18, 4.dp).padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(if (base != null) "Порции" else "Количество", T.bodyStrong, c.ink)
+                        Txt(
+                            if (base != null) (if (portions == base) "както е в рецептата" else "от $base в рецептата") else (if (portions == 1) "както е в рецептата" else "×$portions от рецептата"),
+                            T.caption, c.inkMuted,
+                        )
+                    }
+                    RoundIconButton(Ic.minus, { if (portions > 1) portions-- }, c.primarySoft, c.onPrimarySoft, size = 36.dp)
+                    Txt(if (base != null) "$portions" else "×$portions", T.title, c.ink, Modifier.padding(horizontal = 4.dp), align = TextAlign.Center)
+                    RoundIconButton(Ic.plus, { if (portions < 40) portions++ }, c.primarySoft, c.onPrimarySoft, size = 36.dp)
+                }
             }
 
             // раздели
@@ -108,8 +177,9 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         CheckDot(on, round = false)
-                                        val main = bg.anastasov.gotvarnik.data.Qty.main(ing.qty)
-                                        val note = ing.qty.removePrefix(main).trim().trimStart(',', ';').trim().let { n ->
+                                        val main0 = Qty.main(ing.qty)
+                                        val main = Qty.scale(main0, k)
+                                        val note = ing.qty.removePrefix(main0).trim().trimStart(',', ';').trim().let { n ->
                                             if (n.startsWith("(") && n.indexOf(')') == n.length - 1) n.substring(1, n.length - 1) else n
                                         }
                                         Column(Modifier.weight(1f)) {
@@ -164,9 +234,12 @@ fun DetailScreen(m: AppModel, r: Recipe) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val inShop = m.inShop(r.id)
                 PillButton(
-                    if (inShop) "В списъка" else "За пазаруване", { m.toggleShop(r) }, Modifier.weight(1f),
+                    if (inShop) "В списъка" else "Пазаруване", { m.toggleShop(r, k.let { x -> if (x > 1) x.roundToInt() else 1 }) }, Modifier.weight(1f),
                     kind = BtnKind.Soft, icon = if (inShop) Ic.check else Ic.cart,
                 )
+                Box(Modifier.size(52.dp).press({ menuSheet = true }, scaleTo = 0.9f).clip(CircleShape).background(c.primarySoft), contentAlignment = Alignment.Center) {
+                    Icon(Ic.calendar, c.onPrimarySoft, 22.dp)
+                }
                 if (r.steps.isNotEmpty()) PillButton("Готвя", { m.go(Screen.Cook(r.id)) }, Modifier.weight(1f), icon = Ic.play)
             }
         }
@@ -179,6 +252,31 @@ fun DetailScreen(m: AppModel, r: Recipe) {
             SheetOption(Ic.cart, "Само продуктите", "Списък за пазаруване") { sheet = false; Sharer.shareText(ctx, Sharer.productsText(r), r.title) }
             if (r.source == "manual") {
                 SheetOption(Ic.trash, "Премахни от Готварник", "Файлът в Drive остава", danger = true) { sheet = false; confirmDelete = true }
+            }
+        }
+        BottomSheet(photoSheet, { photoSheet = false }) {
+            Txt("Снимка на ястието", T.title, c.ink, Modifier.padding(start = 4.dp, top = 4.dp))
+            SheetOption(Ic.camera, "Снимай", "С камерата на телефона") {
+                photoSheet = false
+                runCatching { Photos.cameraFile(ctx).delete(); camera.launch(Photos.cameraUri(ctx)) }.onFailure { m.error = "Камерата не се отвори." }
+            }
+            SheetOption(Ic.image, "Избери снимка", "От галерията или от Google Drive") { photoSheet = false; gallery.launch("image/*") }
+            if (u.photo.isNotEmpty()) SheetOption(Ic.trash, "Махни снимката", "Връща иконката", danger = true) { photoSheet = false; m.removePhoto(r.id) }
+        }
+        BottomSheet(menuSheet, { menuSheet = false }) {
+            Txt("Кога ще го готвиш?", T.title, c.ink, Modifier.padding(start = 4.dp, top = 4.dp))
+            (0..6).forEach { d ->
+                val (name, date) = dayLabel(d)
+                val inDay = r.id in m.menu[dayKey(d)].orEmpty()
+                Row(
+                    Modifier.fillMaxWidth().press({ if (inDay) m.removeFromMenu(dayKey(d), r.id) else m.addToMenu(dayKey(d), r.id); menuSheet = false })
+                        .card(c, R18, 3.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt(name, T.bodyStrong, c.ink, Modifier.weight(1f))
+                    Txt(date, T.label, c.inkMuted)
+                    if (inDay) Icon(Ic.check, c.primary, 20.dp, Modifier.padding(start = 10.dp))
+                }
             }
         }
         BottomSheet(confirmDelete, { confirmDelete = false }) {

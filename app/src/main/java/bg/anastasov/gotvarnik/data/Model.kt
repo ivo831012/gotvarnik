@@ -63,8 +63,8 @@ data class Recipe(
 }
 
 object Times {
-    private val hm = Regex("""(\d+)\s*(?:ч|час|часа)\.?\s*(?:и\s*)?(\d+)\s*мин""", RegexOption.IGNORE_CASE)
-    private val h = Regex("""(\d+(?:[.,]\d+)?)\s*(?:ч|час|часа)(?![а-я])""", RegexOption.IGNORE_CASE)
+    private val hm = Regex("""(\d+)\s*(?:часа|час|ч)\.?\s*(?:и\s*)?(\d+)\s*мин""", RegexOption.IGNORE_CASE)
+    private val h = Regex("""(\d+(?:[.,]\d+)?)\s*(?:час|часа|ч(?![а-я.]))""", RegexOption.IGNORE_CASE)
     private val m = Regex("""(\d+)(?:\s*[–-]\s*(\d+))?\s*мин""", RegexOption.IGNORE_CASE)
 
     fun extract(s: String): String? {
@@ -76,4 +76,106 @@ object Times {
         h.find(s)?.let { return "${it.groupValues[1]} ч" }
         return null
     }
+}
+
+/** Лични данни за рецепта – пазят се отделно, за да оцелеят при обновяване от Drive. */
+data class RecipeUser(
+    val fav: Boolean = false,
+    val rating: Int = 0,
+    val note: String = "",
+    val lastCooked: Long = 0L,
+    val photo: String = "",
+)
+
+/** Вид на ястието и иконка – познава се по думите в рецептата. */
+object Classify {
+    enum class Kind(val label: String) {
+        PIE("Баници"), DOUGH("Тестени"), VEG("Зеленчуци"), MEAT("Месо"), FISH("Риба"),
+        SOUP("Супи"), SALAD("Салати"), DESSERT("Десерти"), EGG("Яйца"), OTHER("Други")
+    }
+
+    private val rules: List<Pair<Kind, List<String>>> = listOf(
+        Kind.DESSERT to listOf("торта", "кекс", "сладкиш", "бисквит", "крем", "палачинк", "мъфин", "шоколад", "десерт", "сладолед", "баклава"),
+        Kind.PIE to listOf("баница", "банички", "кори за баница", "зелник", "тиквеник", "милинк"),
+        Kind.SOUP to listOf("супа", "чорба", "бульон", "таратор", "крем супа"),
+        Kind.SALAD to listOf("салата"),
+        Kind.FISH to listOf("риба", "сьомга", "скумрия", "пъстърва", "ципура", "лаврак", "тон", "скариди", "миди"),
+        Kind.MEAT to listOf("пиле", "пилешк", "свинск", "телешк", "агнешк", "кайма", "месо", "кюфте", "наденица", "бекон", "шунка", "пуешк"),
+        Kind.DOUGH to listOf("пица", "хляб", "питка", "тесто", "пърленка", "мекици", "кифл", "погача", "брашно"),
+        Kind.EGG to listOf("омлет", "яйца на очи", "бъркани яйца", "яйца по панагюрски", "мише гнездо"),
+        Kind.VEG to listOf("карфиол", "броколи", "картоф", "тиквичк", "спанак", "патладжан", "чушк", "гъби", "печурк", "зеле", "моркови", "домат", "боб", "леща", "грах"),
+    )
+
+    fun kind(r: Recipe): Kind {
+        val title = r.title.lowercase()
+        rules.firstOrNull { (_, w) -> w.any { title.contains(it) } }?.let { return it.first }
+        val ings = r.realIngredients.joinToString(" ") { it.name.lowercase() }
+        rules.firstOrNull { (k, w) -> k != Kind.DOUGH && w.any { ings.contains(it) } }?.let { return it.first }
+        if (ings.contains("брашно") || ings.contains("кори")) return Kind.DOUGH
+        return Kind.OTHER
+    }
+
+    /** Иконка: по-конкретна от вида (картоф, карфиол, яйце…). */
+    fun icon(r: Recipe): String {
+        val t = r.title.lowercase()
+        return when {
+            t.contains("картоф") -> "potato"
+            t.contains("карфиол") || t.contains("броколи") -> "broccoli"
+            t.contains("гъби") || t.contains("печурк") -> "mushroom"
+            t.contains("пица") -> "pizza"
+            t.contains("хляб") || t.contains("питка") || t.contains("погача") -> "bread"
+            else -> when (kind(r)) {
+                Kind.PIE -> "pie"; Kind.DOUGH -> "bread"; Kind.VEG -> "carrot"; Kind.MEAT -> "drumstick"
+                Kind.FISH -> "fish"; Kind.SOUP -> "soup"; Kind.SALAD -> "leaf"; Kind.DESSERT -> "cake"
+                Kind.EGG -> "egg"; Kind.OTHER -> "pot"
+            }
+        }
+    }
+
+    /** Общо време в минути (сбор от редовете с време; при диапазон – горната граница). */
+    fun minutes(r: Recipe): Int? {
+        val lines = r.meta.filter { m -> Regex("""(мин|час)""", RegexOption.IGNORE_CASE).containsMatchIn(m.value) }
+        if (lines.isEmpty()) return null
+        lines.firstOrNull { it.key.contains("общо", true) }?.let { return toMin(it.value) }
+        val sum = lines.mapNotNull { toMin(it.value) }.sum()
+        return if (sum > 0) sum else null
+    }
+
+    private fun toMin(s: String): Int? {
+        var total = 0; var found = false
+        Regex("""(\d+)(?:\s*[–-]\s*(\d+))?\s*(?:час|часа|ч(?![а-я.]))""", RegexOption.IGNORE_CASE).findAll(s).forEach {
+            total += (it.groupValues[2].ifEmpty { it.groupValues[1] }).toInt() * 60; found = true
+        }
+        Regex("""(\d+)(?:\s*[–-]\s*(\d+))?\s*мин""", RegexOption.IGNORE_CASE).findAll(s).forEach {
+            total += (it.groupValues[2].ifEmpty { it.groupValues[1] }).toInt(); found = true
+        }
+        return if (found) total else null
+    }
+
+    /** Порции от „Порции: 4 порции“ или „за 6 души“. */
+    fun portions(r: Recipe): Int? {
+        r.meta.firstOrNull { it.key.contains("порци", true) || it.key.contains("брой", true) }?.let {
+            Regex("""\d+""").find(it.value)?.value?.toIntOrNull()?.let { n -> if (n in 1..50) return n }
+        }
+        val all = (r.meta.map { it.key + " " + it.value } + r.intro).joinToString(" ")
+        Regex("""(\d+)\s*(?:порции|души|човека)""").find(all)?.groupValues?.get(1)?.toIntOrNull()?.let { if (it in 1..50) return it }
+        return null
+    }
+
+    /** Таймер в стъпка: „30 минути“, „4–5 минути“, „1 час“ → секунди (горната граница). */
+    fun timerSeconds(text: String): Int? {
+        Regex("""(\d+)(?:\s*[–-]\s*(\d+))?\s*(?:час|часа|ч(?![а-я.]))""", RegexOption.IGNORE_CASE).find(text)?.let {
+            return (it.groupValues[2].ifEmpty { it.groupValues[1] }).toInt() * 3600
+        }
+        Regex("""(\d+)(?:\s*[–-]\s*(\d+))?\s*мин""", RegexOption.IGNORE_CASE).find(text)?.let {
+            val m = (it.groupValues[2].ifEmpty { it.groupValues[1] }).toInt()
+            return if (m in 1..600) m * 60 else null
+        }
+        return null
+    }
+
+    /** Ключове на продуктите (за „Какво да сготвя?“) – без сол, вода и подправки на вкус. */
+    private val basics = setOf("сол", "вода", "черен пипер", "по желание", "захар на вкус")
+    fun productKeys(r: Recipe): List<String> =
+        r.realIngredients.map { Shopping.keyOf(it.name) }.filter { it.isNotEmpty() && it !in basics }.distinct()
 }

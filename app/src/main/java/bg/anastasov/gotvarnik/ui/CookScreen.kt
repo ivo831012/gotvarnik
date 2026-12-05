@@ -32,8 +32,33 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.Manifest
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import bg.anastasov.gotvarnik.data.Classify
 import bg.anastasov.gotvarnik.data.Recipe
+import bg.anastasov.gotvarnik.sys.Timers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /** Готвене стъпка по стъпка: едър текст, плъзгане, екранът не заспива. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -50,6 +75,54 @@ fun CookScreen(m: AppModel, r: Recipe) {
     val n = r.steps.size
     val pager = rememberPagerState { n + 1 }
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val voiceOn = m.settings.voice
+    val waveOn = m.settings.wave
+
+    // известия за таймерите (Android 13+)
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun startTimer(label: String, sec: Int) {
+        if (Build.VERSION.SDK_INT >= 33 && !Timers.canNotify(ctx)) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+        m.startTimer(label, sec)
+    }
+
+    // часовник за обратното броене
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(m.timers.isNotEmpty()) {
+        while (m.timers.isNotEmpty()) { now = System.currentTimeMillis(); m.pruneTimers(); delay(500) }
+    }
+
+    // глас
+    val tts = rememberTts(ctx) { ok -> if (!ok && m.settings.voice) m.showToast("Няма български глас – Настройки на телефона → Синтезиране на говор") }
+    LaunchedEffect(pager.currentPage, voiceOn) {
+        if (!voiceOn) { tts.stop(); return@LaunchedEffect }
+        delay(350)
+        val p = pager.currentPage
+        val say = if (p < n) "Стъпка ${p + 1}. " + listOf(r.steps[p].title, r.steps[p].text).filter { it.isNotBlank() }.joinToString(". ") else "Готово. Добър апетит!"
+        tts.speak(say)
+    }
+
+    // махване с ръка над екрана → следваща стъпка
+    val nextStep by rememberUpdatedState { if (pager.currentPage < n) scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }
+    DisposableEffect(waveOn) {
+        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+        var nearAt = 0L; var last = 0L
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val near = e.values[0] < minOf(sensor?.maximumRange ?: 5f, 4f)
+                val t = System.currentTimeMillis()
+                if (near) nearAt = t
+                else if (nearAt > 0 && t - nearAt < 1500 && t - last > 1200) { last = t; nearAt = 0; nextStep() }
+            }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+        }
+        if (waveOn && sensor != null) sm.registerListener(l, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm.unregisterListener(l) }
+    }
+
+    // в края: отбелязваме, че е сготвено
+    LaunchedEffect(pager.currentPage) { if (pager.currentPage == n && n > 0) m.markCooked(r.id) }
 
     Column(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -58,9 +131,30 @@ fun CookScreen(m: AppModel, r: Recipe) {
                 if (pager.currentPage < n) "Стъпка ${pager.currentPage + 1} от $n" else "Готово",
                 T.labelBold, c.inkMuted, Modifier.weight(1f), align = TextAlign.Center,
             )
-            Spacer(Modifier.width(44.dp))
+            RoundIconButton(if (voiceOn) Ic.volume else Ic.volumeOff, { m.updateSettings { it.copy(voice = !it.voice) }; if (voiceOn) tts.stop() },
+                if (voiceOn) c.primary else c.surfaceSoft, if (voiceOn) c.onPrimary else c.ink)
+            Spacer(Modifier.width(8.dp))
+            RoundIconButton(Ic.hand, { m.updateSettings { it.copy(wave = !it.wave) }; m.showToast(if (!waveOn) "Махни с ръка над телефона за следваща стъпка" else "Махването е изключено") },
+                if (waveOn) c.primary else c.surfaceSoft, if (waveOn) c.onPrimary else c.ink)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // работещи таймери
+        if (m.timers.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                m.timers.forEach { t ->
+                    val left = ((t.endAt - now) / 1000).toInt().coerceAtLeast(0)
+                    Row(
+                        Modifier.fillMaxWidth().clip(Pill).background(c.accent).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Ic.timer, c.onAccent, 18.dp)
+                        Txt(t.label, T.labelBold, c.onAccent, Modifier.weight(1f), maxLines = 1)
+                        Txt("%d:%02d".format(left / 60, left % 60), T.heading, c.onAccent)
+                        RoundIconButton(Ic.close, { m.stopTimer(t.id) }, c.onAccent.copy(alpha = 0.15f), c.onAccent, size = 32.dp)
+                    }
+                }
+            }
+        }
+        if (n > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(n) { i ->
                 val col by animateColorAsState(if (i <= pager.currentPage) c.primary else c.line, label = "seg")
                 Box(Modifier.weight(1f).height(6.dp).clip(Pill).background(col))
@@ -84,6 +178,14 @@ fun CookScreen(m: AppModel, r: Recipe) {
                         Spacer(Modifier.height(14.dp))
                     }
                     Txt(st.text, T.body.copy(fontSize = 21.sp, lineHeight = 31.sp), if (st.title.isEmpty()) c.ink else c.ink.copy(alpha = 0.85f))
+                    val sec = Classify.timerSeconds(st.title + " " + st.text)
+                    if (sec != null) {
+                        Spacer(Modifier.height(18.dp))
+                        PillButton(
+                            "Таймер · ${fmtDur(sec)}", { startTimer("Стъпка ${p + 1}" + (if (st.title.isNotEmpty()) " · ${st.title}" else ""), sec) },
+                            kind = BtnKind.Soft, icon = Ic.timer,
+                        )
+                    }
                     if (needs.isNotEmpty()) {
                         Spacer(Modifier.height(24.dp))
                         Column(Modifier.fillMaxWidth().card(c).padding(16.dp)) {
@@ -101,12 +203,26 @@ fun CookScreen(m: AppModel, r: Recipe) {
                     Spacer(Modifier.height(24.dp))
                 }
             } else {
-                Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(96.dp).clip(R28).background(c.primary), contentAlignment = Alignment.Center) { Icon(Ic.check, c.onPrimary, 48.dp) }
-                    Spacer(Modifier.height(20.dp))
+                var note by rememberSaveable(r.id) { mutableStateOf(m.u(r.id).note) }
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(Modifier.size(88.dp).clip(R28).background(c.primary), contentAlignment = Alignment.Center) { Icon(Ic.check, c.onPrimary, 44.dp) }
+                    Spacer(Modifier.height(18.dp))
                     Txt("Добър апетит!", T.display, c.ink, align = TextAlign.Center)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Txt(r.title, T.body, c.inkMuted, align = TextAlign.Center)
+                    Spacer(Modifier.height(24.dp))
+                    Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Txt("Как стана?", T.heading, c.ink)
+                        Stars(m.u(r.id).rating, 36.dp) { m.setRating(r.id, it) }
+                        Box(Modifier.fillMaxWidth().clip(R14).background(c.surfaceSoft).padding(14.dp)) {
+                            if (note.isEmpty()) Txt("Бележка за следващия път (напр. „по-малко сол“)", T.body, c.inkMuted)
+                            BasicTextField(note, { note = it }, textStyle = T.body.copy(color = c.ink), cursorBrush = SolidColor(c.primary), modifier = Modifier.fillMaxWidth())
+                        }
+                        if (note.trim() != m.u(r.id).note) PillButton("Запази бележката", { m.setNote(r.id, note); m.showToast("Бележката е запазена") }, kind = BtnKind.Soft, compact = true, icon = Ic.pencil)
+                    }
                 }
             }
         }
@@ -119,4 +235,36 @@ fun CookScreen(m: AppModel, r: Recipe) {
             )
         }
     }
+}
+
+/** Android TTS с български глас (женски, ако има избор). */
+class Speaker(ctx: Context, onReady: (Boolean) -> Unit) {
+    private var ready = false
+    private lateinit var tts: TextToSpeech
+    init { tts = TextToSpeech(ctx.applicationContext) { st -> onInit(st, onReady) } }
+    private fun onInit(st: Int, onReady: (Boolean) -> Unit) {
+        if (st == TextToSpeech.SUCCESS) {
+            val bg = Locale("bg", "BG")
+            val ok = tts.setLanguage(bg) >= TextToSpeech.LANG_AVAILABLE
+            runCatching {
+                val voices: List<Voice> = tts.voices.orEmpty().filter { it.locale.language == "bg" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                (voices.firstOrNull { it.name.contains("female", true) } ?: voices.firstOrNull { !it.isNetworkConnectionRequired } ?: voices.firstOrNull())?.let { tts.voice = it }
+            }
+            tts.setSpeechRate(0.95f)
+            ready = ok
+            onReady(ok)
+            pending?.let { if (ok) speak(it) }; pending = null
+        } else onReady(false)
+    }
+    private var pending: String? = null
+    fun speak(t: String) { if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "step") else pending = t }
+    fun stop() { pending = null; runCatching { tts.stop() } }
+    fun shutdown() { runCatching { tts.stop(); tts.shutdown() } }
+}
+
+@Composable
+fun rememberTts(ctx: Context, onReady: (Boolean) -> Unit): Speaker {
+    val sp = remember { Speaker(ctx, onReady) }
+    DisposableEffect(Unit) { onDispose { sp.shutdown() } }
+    return sp
 }

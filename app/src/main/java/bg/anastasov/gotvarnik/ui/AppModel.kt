@@ -6,7 +6,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import bg.anastasov.gotvarnik.data.AppData
+import bg.anastasov.gotvarnik.data.Classify
 import bg.anastasov.gotvarnik.data.ImportException
+import bg.anastasov.gotvarnik.data.RecipeUser
+import bg.anastasov.gotvarnik.sys.CookTimer
+import bg.anastasov.gotvarnik.sys.Photos
+import bg.anastasov.gotvarnik.sys.ShopWidget
+import bg.anastasov.gotvarnik.sys.TimerBus
+import bg.anastasov.gotvarnik.sys.Timers
+import bg.anastasov.gotvarnik.sys.Updater
+import bg.anastasov.gotvarnik.sys.WidgetBus
 import bg.anastasov.gotvarnik.data.Importer
 import bg.anastasov.gotvarnik.data.Recipe
 import bg.anastasov.gotvarnik.data.RecipeParser
@@ -26,6 +36,8 @@ sealed interface Screen {
     data object Home : Screen
     data object Shop : Screen
     data object Prefs : Screen
+    data object Menu : Screen
+    data object Pantry : Screen
     data class Detail(val id: String) : Screen
     data class Cook(val id: String) : Screen
     data object Onboard : Screen
@@ -37,11 +49,19 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     var recipes by mutableStateOf<List<Recipe>>(emptyList()); private set
     var settings by mutableStateOf(Settings()); private set
     var shop by mutableStateOf(ShopState()); private set
+    var user by mutableStateOf<Map<String, RecipeUser>>(emptyMap()); private set
+    var menu by mutableStateOf<Map<String, List<String>>>(emptyMap()); private set
+    var pantry by mutableStateOf<Set<String>>(emptySet()); private set
+    var timers by mutableStateOf<List<CookTimer>>(emptyList()); private set
+    /** обновяване: null – нищо; иначе текст на състоянието */
+    var update by mutableStateOf<UpdateState>(UpdateState.Idle)
 
     val stack = mutableStateListOf<Screen>(Screen.Home)
     val screen: Screen get() = stack.last()
     /** +1 – напред, -1 – назад (за посоката на анимацията) */
     var direction by mutableStateOf(1)
+    /** скрива долното меню, докато е отворен лист отдолу */
+    var navHidden by mutableStateOf(false)
 
     var busy by mutableStateOf(false); private set
     var busyText by mutableStateOf(""); private set
@@ -51,9 +71,24 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     init {
         recipes = store.loadRecipes()
-        val (s, sh) = store.loadState()
-        settings = s; shop = sh
-        if (!s.onboarded && recipes.isEmpty()) stack[0] = Screen.Onboard
+        apply(store.load())
+        if (!settings.onboarded && recipes.isEmpty()) stack[0] = Screen.Onboard
+        timers = Timers.list(ctx)
+        TimerBus.changed = { scope.launch { timers = Timers.list(ctx) } }
+        WidgetBus.changed = { scope.launch { reloadState() } }
+    }
+
+    private fun apply(d: AppData) {
+        settings = d.settings; shop = d.shop; user = d.user; menu = d.menu; pantry = d.pantry
+    }
+
+    /** При връщане в приложението – уиджетът може да е отметнал нещо. */
+    fun reloadState() {
+        scope.launch {
+            val d = withContext(Dispatchers.IO) { store.load() }
+            shop = d.shop
+            timers = Timers.list(ctx)
+        }
     }
 
     // ---------- навигация ----------
@@ -69,7 +104,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         }
         direction = -1; stack.removeAt(stack.lastIndex); return true
     }
-    private fun tabIndex(s: Screen) = when (s) { Screen.Home -> 0; Screen.Shop -> 1; Screen.Prefs -> 2; else -> 0 }
+    private fun tabIndex(s: Screen) = when (s) { Screen.Home -> 0; Screen.Menu -> 1; Screen.Shop -> 2; Screen.Prefs -> 3; else -> 0 }
 
     fun showToast(msg: String) {
         toastJob?.cancel()
@@ -79,8 +114,11 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     // ---------- запис ----------
     private fun persist() {
-        val r = recipes; val s = settings; val sh = shop
-        scope.launch(Dispatchers.IO) { store.saveRecipes(r); store.saveState(s, sh) }
+        val r = recipes; val d = AppData(settings, shop, user, menu, pantry)
+        scope.launch(Dispatchers.IO) {
+            synchronized(Store::class.java) { store.saveRecipes(r); store.save(d) }
+            runCatching { ShopWidget.refresh(ctx) }
+        }
     }
 
     fun updateSettings(f: (Settings) -> Settings) { settings = f(settings); persist() }
@@ -95,9 +133,9 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     // ---------- пазаруване ----------
     fun inShop(id: String) = shop.selection.containsKey(id)
 
-    fun toggleShop(r: Recipe) {
+    fun toggleShop(r: Recipe, times: Int = 1) {
         shop = if (inShop(r.id)) shop.copy(selection = shop.selection - r.id)
-        else shop.copy(selection = shop.selection + (r.id to 1))
+        else shop.copy(selection = shop.selection + (r.id to times.coerceIn(1, 20)))
         persist()
         showToast(if (inShop(r.id)) "Добавено в списъка" else "Махнато от списъка")
     }
@@ -113,16 +151,124 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     }
 
     fun clearChecked() {
-        val items = Shopping.build(recipes, shop.selection).map { it.key }.toSet()
+        val items = Shopping.full(recipes, shop).map { it.key }.toSet()
         shop = shop.copy(checked = shop.checked - items.intersect(shop.checked)); persist()
     }
 
     fun clearShop() { shop = ShopState(); persist() }
 
+    fun addExtra(text: String) {
+        val t = text.trim().replaceFirstChar { it.uppercase() }
+        if (t.isEmpty() || t in shop.extra) return
+        shop = shop.copy(extra = shop.extra + t); persist()
+    }
+
+    fun removeExtra(text: String) {
+        shop = shop.copy(extra = shop.extra - text, checked = shop.checked - "x:$text"); persist()
+    }
+
+    // ---------- лични данни ----------
+    fun u(id: String) = user[id] ?: RecipeUser()
+    private fun editUser(id: String, f: (RecipeUser) -> RecipeUser) { user = user + (id to f(u(id))); persist() }
+
+    fun toggleFav(id: String) {
+        val now = !u(id).fav
+        editUser(id) { it.copy(fav = now) }
+        showToast(if (now) "Добавена в любими" else "Махната от любими")
+    }
+
+    fun markCooked(id: String) = editUser(id) { it.copy(lastCooked = System.currentTimeMillis()) }
+    fun setRating(id: String, stars: Int) = editUser(id) { it.copy(rating = stars) }
+    fun setNote(id: String, note: String) = editUser(id) { it.copy(note = note.trim()) }
+
+    fun setPhoto(id: String, src: Uri) {
+        scope.launch {
+            val path = work("Слагам снимката…") { Photos.importFrom(ctx, src, id) } ?: return@launch
+            val old = u(id).photo
+            editUser(id) { it.copy(photo = path) }
+            if (old.isNotEmpty() && old != path) withContext(Dispatchers.IO) { java.io.File(old).delete() }
+            showToast("Снимката е сложена")
+        }
+    }
+
+    fun removePhoto(id: String) {
+        val old = u(id).photo
+        editUser(id) { it.copy(photo = "") }
+        if (old.isNotEmpty()) scope.launch(Dispatchers.IO) { java.io.File(old).delete() }
+    }
+
+    // ---------- седмично меню ----------
+    fun addToMenu(day: String, id: String) {
+        val l = menu[day].orEmpty()
+        if (id in l) return
+        menu = menu + (day to (l + id)); persist()
+        showToast("Добавено в менюто")
+    }
+
+    fun removeFromMenu(day: String, id: String) {
+        val l = menu[day].orEmpty() - id
+        menu = if (l.isEmpty()) menu - day else menu + (day to l); persist()
+    }
+
+    /** Всички рецепти от менюто за дните → в списъка (по колко пъти се срещат). */
+    fun menuToShop(days: List<String>) {
+        val counts = days.flatMap { menu[it].orEmpty() }.filter { recipe(it) != null }.groupingBy { it }.eachCount()
+        if (counts.isEmpty()) { showToast("Менюто е празно"); return }
+        val sel = shop.selection.toMutableMap()
+        counts.forEach { (id, n) -> sel[id] = maxOf(sel[id] ?: 0, n) }
+        shop = shop.copy(selection = sel); persist()
+        showToast("${counts.size} ${if (counts.size == 1) "рецепта" else "рецепти"} в списъка")
+    }
+
+    // ---------- какво да сготвя ----------
+    fun togglePantry(key: String) { pantry = if (key in pantry) pantry - key else pantry + key; persist() }
+    fun clearPantry() { pantry = emptySet(); persist() }
+
+    // ---------- таймери ----------
+    fun startTimer(label: String, seconds: Int) {
+        Timers.start(ctx, label, seconds)
+        timers = Timers.list(ctx)
+        showToast("Таймер: ${fmtDur(seconds)}")
+    }
+
+    fun stopTimer(id: Int) { Timers.cancel(ctx, id); timers = Timers.list(ctx) }
+    fun pruneTimers() { val now = System.currentTimeMillis(); if (timers.any { it.endAt <= now }) timers = timers.filter { it.endAt > now } }
+
+    // ---------- обновяване ----------
+    fun checkUpdate() {
+        if (update is UpdateState.Checking || update is UpdateState.Downloading) return
+        update = UpdateState.Checking
+        scope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) { Updater.latest() }
+                update = if (r == null) UpdateState.Latest else UpdateState.Available(r)
+            } catch (e: Updater.UpdateException) {
+                update = UpdateState.Failed(e.message ?: "")
+            } catch (e: Exception) {
+                update = UpdateState.Failed("Няма връзка с GitHub. Провери интернета.")
+            }
+        }
+    }
+
+    fun installUpdate(r: Updater.Release) {
+        if (!Updater.canInstall(ctx)) { Updater.askPermission(ctx); showToast("Разреши инсталиране, после натисни пак"); return }
+        update = UpdateState.Downloading(0f)
+        scope.launch {
+            try {
+                val f = withContext(Dispatchers.IO) { Updater.download(ctx, r) { p -> scope.launch { update = UpdateState.Downloading(p) } } }
+                update = UpdateState.Available(r)
+                Updater.install(ctx, f)
+            } catch (e: Exception) {
+                update = UpdateState.Failed(e.message ?: "Изтеглянето не стана.")
+            }
+        }
+    }
+
     // ---------- рецепти ----------
     fun delete(r: Recipe) {
         recipes = recipes.filter { it.id != r.id }
         shop = shop.copy(selection = shop.selection - r.id)
+        menu = menu.mapValues { (_, v) -> v - r.id }.filterValues { it.isNotEmpty() }
         persist()
         showToast("Рецептата е премахната")
     }
@@ -269,4 +415,38 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             if (id != null) go(Screen.Detail(id))
         } else showToast("Добавени ${list.size}" + if (failed > 0) ", неуспешни $failed" else "")
     }
+}
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object Latest : UpdateState
+    data class Available(val r: Updater.Release) : UpdateState
+    data class Downloading(val p: Float) : UpdateState
+    data class Failed(val msg: String) : UpdateState
+}
+
+fun fmtDur(sec: Int): String {
+    val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
+    return when {
+        h > 0 -> "$h ч" + if (m > 0) " $m мин" else ""
+        s == 0 -> "$m мин"
+        else -> "%d:%02d".format(m, s)
+    }
+}
+
+/** Ключ на ден: „2026-12-08“. */
+fun dayKey(offset: Int): String {
+    val c = java.util.Calendar.getInstance(); c.add(java.util.Calendar.DAY_OF_YEAR, offset)
+    return "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+}
+
+/** „Днес“, „Утре“, „Сряда, 9 дек“. */
+fun dayLabel(offset: Int): Pair<String, String> {
+    val c = java.util.Calendar.getInstance(); c.add(java.util.Calendar.DAY_OF_YEAR, offset)
+    val names = listOf("Неделя", "Понеделник", "Вторник", "Сряда", "Четвъртък", "Петък", "Събота")
+    val months = listOf("яну", "фев", "мар", "апр", "май", "юни", "юли", "авг", "сеп", "окт", "ное", "дек")
+    val wd = names[c.get(java.util.Calendar.DAY_OF_WEEK) - 1]
+    val date = "${c.get(java.util.Calendar.DAY_OF_MONTH)} ${months[c.get(java.util.Calendar.MONTH)]}"
+    return when (offset) { 0 -> "Днес" to "$wd, $date"; 1 -> "Утре" to "$wd, $date"; else -> wd to date }
 }

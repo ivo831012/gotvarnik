@@ -14,6 +14,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +81,8 @@ fun App(m: AppModel) {
                 when (s) {
                     Screen.Home -> HomeScreen(m) { addSheet = true }
                     Screen.Shop -> ShopScreen(m)
+                    Screen.Menu -> MenuScreen(m)
+                    Screen.Pantry -> PantryScreen(m)
                     Screen.Prefs -> SettingsScreen(m, pickFiles)
                     Screen.Onboard -> OnboardingScreen(m, pickFiles)
                     is Screen.Detail -> m.recipe(s.id)?.let { DetailScreen(m, it) } ?: Box(Modifier.fillMaxSize())
@@ -86,9 +91,9 @@ fun App(m: AppModel) {
             }
 
             // долно меню
-            val tabs = m.screen == Screen.Home || m.screen == Screen.Shop || m.screen == Screen.Prefs
+            val tabs = (m.screen == Screen.Home || m.screen == Screen.Shop || m.screen == Screen.Prefs || m.screen == Screen.Menu)
             AnimatedVisibility(
-                tabs, Modifier.align(Alignment.BottomCenter),
+                tabs && !m.navHidden, Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(spring(0.75f, Spring.StiffnessMediumLow)) { it * 2 } + fadeIn(),
                 exit = slideOutVertically(tween(200)) { it * 2 } + fadeOut(),
             ) {
@@ -98,10 +103,12 @@ fun App(m: AppModel) {
                         .clip(Pill).background(c.nav).padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    val left = m.shop.selection.size
-                    NavTab("Рецепти", Ic.grid, m.screen == Screen.Home, Modifier.weight(1f)) { m.tab(Screen.Home) }
-                    NavTab(if (left > 0) "Пазаруване · $left" else "Пазаруване", Ic.cart, m.screen == Screen.Shop, Modifier.weight(1.25f)) { m.tab(Screen.Shop) }
-                    NavTab("Настройки", Ic.settings, m.screen == Screen.Prefs, Modifier.weight(1f), iconOnlyWhenIdle = true) { m.tab(Screen.Prefs) }
+                    val left = m.shop.selection.size + m.shop.extra.size
+                    val w = { sel: Boolean -> if (sel) 2.2f else 1f }
+                    NavTab("Рецепти", Ic.grid, m.screen == Screen.Home, Modifier.weight(w(m.screen == Screen.Home))) { m.tab(Screen.Home) }
+                    NavTab("Меню", Ic.calendar, m.screen == Screen.Menu, Modifier.weight(w(m.screen == Screen.Menu))) { m.tab(Screen.Menu) }
+                    NavTab("Пазаруване", Ic.cart, m.screen == Screen.Shop, Modifier.weight(w(m.screen == Screen.Shop)), badge = left) { m.tab(Screen.Shop) }
+                    NavTab("Настройки", Ic.settings, m.screen == Screen.Prefs, Modifier.weight(w(m.screen == Screen.Prefs))) { m.tab(Screen.Prefs) }
                 }
             }
 
@@ -153,7 +160,7 @@ fun App(m: AppModel) {
 }
 
 @Composable
-private fun NavTab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, modifier: Modifier, iconOnlyWhenIdle: Boolean = false, onClick: () -> Unit) {
+private fun NavTab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
     val c = LocalColors.current
     val bg by animateColorAsState(if (selected) c.primary else Color.Transparent, label = "tab")
     val fg by animateColorAsState(if (selected) c.onPrimary else c.onNav, label = "tabfg")
@@ -161,8 +168,16 @@ private fun NavTab(label: String, icon: androidx.compose.ui.graphics.vector.Imag
         modifier.semantics { contentDescription = label }.press(onClick).clip(Pill).background(bg).padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, fg, 18.dp)
-        if (!iconOnlyWhenIdle || selected) Txt(label, T.labelBold, fg, maxLines = 1)
+        Box {
+            Icon(icon, fg, 18.dp)
+            if (badge > 0 && !selected) Box(
+                Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-6).dp).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent),
+                contentAlignment = Alignment.Center,
+            ) { Txt("$badge", T.caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)), c.onAccent, maxLines = 1) }
+        }
+        AnimatedVisibility(selected, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+            Txt(label, T.labelBold, fg, maxLines = 1)
+        }
     }
 }
 

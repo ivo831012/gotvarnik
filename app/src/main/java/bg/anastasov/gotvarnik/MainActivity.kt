@@ -28,6 +28,12 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Един модел за целия процес – оцелява при завъртане на екрана. */
         private var shared: AppModel? = null
+        const val OPEN_SHOP = "bg.anastasov.gotvarnik.OPEN_SHOP"
+    }
+
+    override fun onResume() {
+        super.onResume()
+        model.reloadState()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -52,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 model.importUris(list)
             }
             Intent.ACTION_VIEW -> i.data?.let { model.importUris(listOf(it)) }
+            OPEN_SHOP -> model.tab(bg.anastasov.gotvarnik.ui.Screen.Shop)
         }
         i.action = null
     }

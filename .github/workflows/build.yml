@@ -34,7 +34,7 @@ jobs:
 
       - name: Име на APK
         run: |
-          V="1.0.${{ github.run_number }}"
+          V="1.1.${{ github.run_number }}"
           echo "V=$V" >> $GITHUB_ENV
           cp app/build/outputs/apk/release/app-release.apk "gotvarnik-$V.apk"
 

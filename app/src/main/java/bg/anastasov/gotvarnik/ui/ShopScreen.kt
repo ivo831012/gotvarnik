@@ -19,6 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +40,8 @@ import bg.anastasov.gotvarnik.share.Sharer
 fun ShopScreen(m: AppModel) {
     val c = LocalColors.current
     val ctx = LocalContext.current
-    val items = Shopping.build(m.recipes, m.shop.selection)
+    val items = Shopping.full(m.recipes, m.shop)
+    var extra by rememberSaveable { mutableStateOf("") }
     val todo = items.filter { it.key !in m.shop.checked }
     val got = items.filter { it.key in m.shop.checked }
     val sel = m.shop.selection.entries.mapNotNull { (id, k) -> m.recipe(id)?.let { it to k } }
@@ -45,7 +54,7 @@ fun ShopScreen(m: AppModel) {
                     Txt("Пазаруване", T.big, c.ink)
                     Txt(
                         if (items.isEmpty()) "Списъкът е празен"
-                        else "От ${sel.size} ${if (sel.size == 1) "рецепта" else "рецепти"} · ${got.size} от ${items.size} взети",
+                        else (if (sel.isNotEmpty()) "От ${sel.size} ${if (sel.size == 1) "рецепта" else "рецепти"} · " else "") + "${got.size} от ${items.size} взети",
                         T.label, c.inkMuted,
                     )
                 }
@@ -54,9 +63,26 @@ fun ShopScreen(m: AppModel) {
                 }, c.primarySoft, c.onPrimarySoft)
             }
         }
+        item {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().card(c, R18, 3.dp).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (extra.isEmpty()) Txt("Добави продукт, напр. хляб", T.body, c.inkMuted)
+                    BasicTextField(
+                        extra, { extra = it }, singleLine = true, textStyle = T.body.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { m.addExtra(extra); extra = "" }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                RoundIconButton(Ic.plus, { m.addExtra(extra); extra = "" }, if (extra.isBlank()) c.surfaceSoft else c.primary, if (extra.isBlank()) c.inkMuted else c.onPrimary, size = 40.dp)
+            }
+        }
         if (items.isEmpty()) {
             item {
-                EmptyState(Ic.cart, "Няма какво да купуваш", "Отвори рецепта и натисни „За пазаруване“. Продуктите от всички избрани рецепти се събират тук.") {
+                EmptyState(Ic.cart, "Няма какво да купуваш", "Отвори рецепта и натисни „Пазаруване“ или добави продукт горе. Може и от „Меню“ – цялата седмица наведнъж.") {
                     PillButton("Към рецептите", { m.tab(Screen.Home) }, icon = Ic.grid)
                 }
             }
@@ -92,7 +118,9 @@ fun ShopScreen(m: AppModel) {
                             val longQty = it.qty.length > 16
                             if (longQty) Txt(it.qty, T.caption, if (on) c.inkMuted else c.primaryText)
                             if (it.from.size > 1) Txt(it.from.joinToString(" · "), T.caption, c.inkMuted, maxLines = 1)
+                            if (it.key.startsWith("x:")) Txt("добавено от теб", T.caption, c.inkMuted, maxLines = 1)
                         }
+                        if (it.key.startsWith("x:")) Icon(Ic.close, c.inkMuted, 18.dp, Modifier.press({ m.removeExtra(it.name) }, scaleTo = 0.8f))
                         if (it.qty.isNotEmpty() && it.qty.length <= 16) Txt(it.qty, T.labelBold, if (on) c.inkMuted else c.primaryText, Modifier.weight(0.7f, fill = false), align = TextAlign.End)
                     }
                     if (i < items.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))

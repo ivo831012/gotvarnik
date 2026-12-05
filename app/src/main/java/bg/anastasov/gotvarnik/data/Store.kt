@@ -16,6 +16,10 @@ data class Settings(
     val palette: Int = 0,
     val keepScreenOn: Boolean = true,
     val onboarded: Boolean = false,
+    /** Гласово водене в режим „Готвя“ */
+    val voice: Boolean = false,
+    /** Махване над екрана = следваща стъпка */
+    val wave: Boolean = true,
 )
 
 data class ShopState(
@@ -23,6 +27,18 @@ data class ShopState(
     val selection: Map<String, Int> = emptyMap(),
     /** ключове на взетите продукти */
     val checked: Set<String> = emptySet(),
+    /** ръчно добавени продукти („хляб“) */
+    val extra: List<String> = emptyList(),
+)
+
+data class AppData(
+    val settings: Settings = Settings(),
+    val shop: ShopState = ShopState(),
+    val user: Map<String, RecipeUser> = emptyMap(),
+    /** дата „2026-12-08“ → id-та на рецепти */
+    val menu: Map<String, List<String>> = emptyMap(),
+    /** продуктите, отбелязани в „Какво да сготвя?“ */
+    val pantry: Set<String> = emptySet(),
 )
 
 /** Всичко се пази като JSON файлове в паметта на приложението. */
@@ -42,42 +58,61 @@ class Store(context: Context) {
         writeAtomic(recipesFile, JSONArray(list.map { it.toJson() }).toString())
     }
 
-    fun loadState(): Pair<Settings, ShopState> = try {
-        if (!stateFile.exists()) Settings() to ShopState() else {
-            val o = JSONObject(stateFile.readText())
+    fun load(): AppData = try {
+        if (!stateFile.exists()) AppData() else parse(JSONObject(stateFile.readText()))
+    } catch (_: Exception) { AppData() }
+
+    companion object {
+        fun parse(o: JSONObject): AppData {
             val s = o.optJSONObject("settings") ?: JSONObject()
             val settings = Settings(
-                folderLink = s.optString("folderLink"),
-                folderId = s.optString("folderId"),
-                folderName = s.optString("folderName"),
-                lastSync = s.optLong("lastSync"),
-                themeMode = s.optInt("themeMode", 0),
-                palette = s.optInt("palette", 0),
-                keepScreenOn = s.optBoolean("keepScreenOn", true),
-                onboarded = s.optBoolean("onboarded", false),
+                folderLink = s.optString("folderLink"), folderId = s.optString("folderId"), folderName = s.optString("folderName"),
+                lastSync = s.optLong("lastSync"), themeMode = s.optInt("themeMode", 0), palette = s.optInt("palette", 0),
+                keepScreenOn = s.optBoolean("keepScreenOn", true), onboarded = s.optBoolean("onboarded", false),
+                voice = s.optBoolean("voice", false), wave = s.optBoolean("wave", true),
             )
             val sh = o.optJSONObject("shop") ?: JSONObject()
             val sel = sh.optJSONObject("selection") ?: JSONObject()
             val selection = sel.keys().asSequence().associateWith { sel.optInt(it, 1) }
             val ch = sh.optJSONArray("checked") ?: JSONArray()
-            val checked = (0 until ch.length()).map { ch.getString(it) }.toSet()
-            settings to ShopState(selection, checked)
+            val ex = sh.optJSONArray("extra") ?: JSONArray()
+            val shop = ShopState(selection, (0 until ch.length()).map { ch.getString(it) }.toSet(), (0 until ex.length()).map { ex.getString(it) })
+            val u = o.optJSONObject("user") ?: JSONObject()
+            val user = u.keys().asSequence().associateWith { k ->
+                val x = u.getJSONObject(k)
+                RecipeUser(x.optBoolean("fav"), x.optInt("rating"), x.optString("note"), x.optLong("lastCooked"), x.optString("photo"))
+            }
+            val m = o.optJSONObject("menu") ?: JSONObject()
+            val menu = m.keys().asSequence().associateWith { k -> val a = m.getJSONArray(k); (0 until a.length()).map { a.getString(it) } }
+            val p = o.optJSONArray("pantry") ?: JSONArray()
+            return AppData(settings, shop, user, menu, (0 until p.length()).map { p.getString(it) }.toSet())
         }
-    } catch (_: Exception) { Settings() to ShopState() }
 
-    fun saveState(settings: Settings, shop: ShopState) {
-        val o = JSONObject()
-        o.put("settings", JSONObject().apply {
-            put("folderLink", settings.folderLink); put("folderId", settings.folderId); put("folderName", settings.folderName)
-            put("lastSync", settings.lastSync); put("themeMode", settings.themeMode); put("palette", settings.palette)
-            put("keepScreenOn", settings.keepScreenOn); put("onboarded", settings.onboarded)
-        })
-        o.put("shop", JSONObject().apply {
-            put("selection", JSONObject().apply { shop.selection.forEach { (k, v) -> put(k, v) } })
-            put("checked", JSONArray(shop.checked.toList()))
-        })
-        writeAtomic(stateFile, o.toString())
+        fun toJson(d: AppData): JSONObject {
+            val st = d.settings
+            return JSONObject().apply {
+                put("settings", JSONObject().apply {
+                    put("folderLink", st.folderLink); put("folderId", st.folderId); put("folderName", st.folderName)
+                    put("lastSync", st.lastSync); put("themeMode", st.themeMode); put("palette", st.palette)
+                    put("keepScreenOn", st.keepScreenOn); put("onboarded", st.onboarded); put("voice", st.voice); put("wave", st.wave)
+                })
+                put("shop", JSONObject().apply {
+                    put("selection", JSONObject().apply { d.shop.selection.forEach { (k, v) -> put(k, v) } })
+                    put("checked", JSONArray(d.shop.checked.toList()))
+                    put("extra", JSONArray(d.shop.extra))
+                })
+                put("user", JSONObject().apply {
+                    d.user.forEach { (k, x) ->
+                        put(k, JSONObject().apply { put("fav", x.fav); put("rating", x.rating); put("note", x.note); put("lastCooked", x.lastCooked); put("photo", x.photo) })
+                    }
+                })
+                put("menu", JSONObject().apply { d.menu.forEach { (k, v) -> put(k, JSONArray(v)) } })
+                put("pantry", JSONArray(d.pantry.toList()))
+            }
+        }
     }
+
+    fun save(d: AppData) = writeAtomic(stateFile, toJson(d).toString())
 
     private fun writeAtomic(f: File, text: String) {
         val tmp = File(f.parentFile, f.name + ".tmp")

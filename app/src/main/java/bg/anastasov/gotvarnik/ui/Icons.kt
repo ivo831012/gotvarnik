@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.dp
 
 /** Линейни иконки 24×24, дебелина 2, заоблени краища. */
 object Ic {
+    private fun filled(name: String, d: String): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black)).build()
+
     private fun make(name: String, vararg d: String, stroke: Float = 2f): ImageVector {
         val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         d.forEach {
@@ -52,6 +55,45 @@ object Ic {
     val link = make("link", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")
     val clipboard = make("clip", "M9 4h6v3H9z", "M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2")
     val sun = make("sun", "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4")
+
+    // ---- общи ----
+    private const val STAR = "M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"
+    val star = make("star", STAR)
+    val starFill = filled("starf", STAR)
+    private const val HEART = "M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"
+    val heart = make("heart", HEART)
+    val heartFill = filled("heartf", HEART)
+    val timer = make("timer", "M12 7a7 7 0 1 0 0 14a7 7 0 1 0 0-14z", "M12 11v3.5l2.2 1.3", "M10 2.5h4", "M12 2.5V7", "M18.5 6.5l1.2-1.2")
+    val volume = make("volume", "M4 9h4l5-4v14l-5-4H4z", "M16.5 9.5a3.5 3.5 0 0 1 0 5", "M19 7a7 7 0 0 1 0 10")
+    val volumeOff = make("volumeoff", "M4 9h4l5-4v14l-5-4H4z", "M16.5 9.5l5 5M21.5 9.5l-5 5")
+    val hand = make("hand", "M8 13V6a1.5 1.5 0 0 1 3 0v5", "M11 10.5V4.5a1.5 1.5 0 0 1 3 0V11", "M14 10.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L2.3 14.6a1.5 1.5 0 0 1 2.5-1.7L8 15.5")
+    val camera = make("camera", "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z", "M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z")
+    val calendar = make("calendar", "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M3 10h18", "M8 3v4M16 3v4")
+    val basket = make("basket", "M3 10h18l-2 10H5z", "M7 10l4-6M17 10l-4-6", "M9 14v3M12 14v3M15 14v3")
+    val download = make("download", "M12 4v11", "M7 10l5 5 5-5", "M5 20h14")
+    val pencil = make("pencil", "M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4")
+
+    // ---- храни ----
+    val potato = make("potato", "M6.5 6.5c3-3.2 9.5-2.6 11.8 1.6 2.4 4.3-.3 10.7-5.5 11.6-5 .9-9-1.6-9.3-5.8-.2-2.9.9-5.2 3-7.4z", "M10 10h.01M14.5 12.5h.01M10.5 15.5h.01", stroke = 2.2f)
+    val broccoli = make("broccoli", "M7.5 12a3.2 3.2 0 0 1 .6-6.3 4 4 0 0 1 7.8 0 3.2 3.2 0 0 1 .6 6.3z", "M10 12l.8 8h2.4l.8-8", "M12 16l-1.8-2M12 15l1.8-2")
+    val mushroom = make("mushroom", "M3.5 12.5a8.5 7.5 0 0 1 17 0z", "M9.5 12.5v5.5a2.5 2.5 0 0 0 5 0v-5.5", "M9 8.5h.01M14.5 7.5h.01")
+    val pizza = make("pizza", "M12 21.5L3.2 6.6a15 15 0 0 1 17.6 0z", "M5.3 10a11.5 11.5 0 0 1 13.4 0", "M10 12.5h.01M14 13.5h.01M12 17h.01")
+    val bread = make("bread", "M6 11a3 3 0 0 1-.5-6H18.5a3 3 0 0 1-.5 6v8.5H6z", "M9.5 9.5l1.5 2M13.5 9.5l1.5 2")
+    val pie = make("pie", "M3 13a9 6 0 0 1 18 0z", "M3.5 13l1.8 5h13.4l1.8-5", "M8.5 10.5l1-1.6M12 9.8V8M15.5 10.5l-1-1.6")
+    val carrot = make("carrot", "M4 20c1-5 4.2-9.7 8.2-11.8l3.6 3.6C13.7 15.8 9 19 4 20z", "M15.8 8.2l4-4", "M15 6l.6-3M18 9l3-.6", "M8.3 15.7l1.4 1.4M11 12.3l1.4 1.4")
+    val drumstick = make("drumstick", "M14 3.5a6.5 6.5 0 0 1 6.5 6.5c0 3.6-3.4 5.6-6.7 4.6L10 18.4", "M14 3.5c-3.6 0-6.4 3.4-4.6 7.3L5.6 14.6", "M10 18.4a2 2 0 1 1-3.2 2.2 2 2 0 1 1-3.4-2.4 2 2 0 1 1 2.2-3.6")
+    val fish = make("fish", "M2.5 12c3-4.8 10-6.6 14.8-2.6L21 6.5v11l-3.7-2.9C12.5 18.6 5.5 16.8 2.5 12z", "M7.5 11.2h.01", stroke = 2.1f)
+    val soup = make("soup", "M3 11h18a9 8 0 0 1-18 0z", "M8 21h8", "M9 3c-1 1.5 1 2.5 0 4.5M13 3c-1 1.5 1 2.5 0 4.5")
+    val leaf = make("leaf", "M5 19C5 10 11 4.5 20 4.5c0 9-5.2 15-14 14.5", "M5 19l8.5-8.5")
+    val cake = make("cake", "M4 21h16v-8H4z", "M4 16c2 1.5 4 1.5 6 0s4-1.5 6 0 3 1.5 4 0", "M12 13V9.5", "M12 7a1.2 1.2 0 0 1-1-1.8L12 3.5l1 1.7A1.2 1.2 0 0 1 12 7z")
+    val egg = make("egg", "M12 3c4 0 7 6.2 7 11a7 7 0 0 1-14 0c0-4.8 3-11 7-11z")
+    val pot = make("pot", "M4 10h16v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z", "M2 10h2M20 10h2", "M5 7h14", "M10 4.5h4")
+
+    fun food(key: String): ImageVector = when (key) {
+        "potato" -> potato; "broccoli" -> broccoli; "mushroom" -> mushroom; "pizza" -> pizza; "bread" -> bread
+        "pie" -> pie; "carrot" -> carrot; "drumstick" -> drumstick; "fish" -> fish; "soup" -> soup
+        "leaf" -> leaf; "cake" -> cake; "egg" -> egg; else -> pot
+    }
 }
 
 @Composable

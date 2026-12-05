@@ -169,9 +169,87 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
             Toggle(s.keepScreenOn)
         }
 
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().press({ m.updateSettings { it.copy(voice = !it.voice) } }, scaleTo = 0.99f).card(c).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Tile(Ic.volume, c.primarySoft, c.onPrimarySoft)
+            Column(Modifier.weight(1f)) {
+                Txt("Чети стъпките на глас", T.bodyStrong, c.ink)
+                Txt("Български глас в режим „Готвя“", T.caption, c.inkMuted)
+            }
+            Toggle(s.voice)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().press({ m.updateSettings { it.copy(wave = !it.wave) } }, scaleTo = 0.99f).card(c).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Tile(Ic.hand, c.primarySoft, c.onPrimarySoft)
+            Column(Modifier.weight(1f)) {
+                Txt("Махни с ръка – следваща стъпка", T.bodyStrong, c.ink)
+                Txt("Без да пипаш екрана с мръсни ръце", T.caption, c.inkMuted)
+            }
+            Toggle(s.wave)
+        }
+
+        // обновяване
+        Spacer(Modifier.height(12.dp))
+        UpdateCard(m)
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(R22).background(c.primarySoft).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Ic.grid, c.onPrimarySoft, 22.dp)
+            Txt("Уиджет: задръж празно място на началния екран → Уиджети → Готварник. Показва списъка за пазаруване с отметки.", T.label, c.ink, Modifier.weight(1f))
+        }
+
         Spacer(Modifier.height(28.dp))
         Txt("Разработено от Ивайло Анастасов", T.label, c.inkMuted, Modifier.fillMaxWidth(), align = TextAlign.Center)
         Txt("версия ${BuildConfig.VERSION_NAME}", T.caption, c.inkMuted, Modifier.fillMaxWidth(), align = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun UpdateCard(m: AppModel) {
+    val c = LocalColors.current
+    val st = m.update
+    Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Ic.download, if (st is UpdateState.Available) c.accent else c.primarySoft, if (st is UpdateState.Available) c.onAccent else c.onPrimarySoft)
+            Column(Modifier.weight(1f)) {
+                Txt(
+                    when (st) {
+                        is UpdateState.Available -> "Има нова версия ${st.r.versionName}"
+                        UpdateState.Latest -> "Имаш последната версия"
+                        is UpdateState.Downloading -> "Изтеглям… ${(st.p * 100).toInt()}%"
+                        else -> "Нова версия"
+                    }, T.heading, c.ink,
+                )
+                Txt(
+                    when (st) {
+                        UpdateState.Checking -> "Проверявам в GitHub…"
+                        is UpdateState.Failed -> st.msg
+                        is UpdateState.Available -> "%.1f MB · инсталира се върху тази".format(st.r.sizeMb).replace('.', ',')
+                        else -> "Сега: ${BuildConfig.VERSION_NAME}"
+                    }, T.caption, if (st is UpdateState.Failed) c.danger else c.inkMuted,
+                )
+            }
+            if (st == UpdateState.Checking) Spinner(c.primary)
+        }
+        if (st is UpdateState.Downloading) {
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(Pill).background(c.line)) {
+                Box(Modifier.fillMaxWidth(st.p).height(8.dp).clip(Pill).background(c.primary))
+            }
+        }
+        when (st) {
+            is UpdateState.Available -> PillButton("Изтегли и инсталирай", { m.installUpdate(st.r) }, Modifier.fillMaxWidth(), icon = Ic.download)
+            is UpdateState.Downloading, UpdateState.Checking -> {}
+            else -> PillButton("Провери за нова версия", { m.checkUpdate() }, Modifier.fillMaxWidth(), kind = BtnKind.Soft, icon = Ic.refresh)
+        }
     }
 }
 
