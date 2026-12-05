@@ -74,7 +74,7 @@ def run(prefix):
     share_text(BANICA); shot(f"{prefix}03-recepta")
     tap_text("Приготвяне"); shot(f"{prefix}04-stapki")
     sh("input", "swipe", "500", "600", "500", "1500"); time.sleep(1)
-    tap_text("Пазаруване"); shot(f"{prefix}05-v-spisaka")
+    tap_text("Купи"); shot(f"{prefix}05-v-spisaka")
     tap_text("Готвя"); shot(f"{prefix}06-gotvya")
     for k in range(8):
         if tap_text("Таймер"):
@@ -88,7 +88,7 @@ def run(prefix):
     if b: tap_xy((b[0] + b[2]) // 2 + 60, b[3] + 70)
     shot(f"{prefix}08-krai")
     back()
-    share_text(KARFIOL); shot(f"{prefix}09-karfiol"); tap_text("Пазаруване")
+    share_text(KARFIOL); shot(f"{prefix}09-karfiol"); tap_text("Купи")
     back(); back(); time.sleep(1); shot(f"{prefix}10-nachalo")
     sh("input", "swipe", "500", "1500", "500", "900"); shot(f"{prefix}11-nachalo-filtri")
     sh("input", "swipe", "500", "900", "500", "1500")

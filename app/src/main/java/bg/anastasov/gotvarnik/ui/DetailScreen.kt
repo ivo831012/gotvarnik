@@ -234,7 +234,7 @@ fun DetailScreen(m: AppModel, r: Recipe) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val inShop = m.inShop(r.id)
                 PillButton(
-                    if (inShop) "В списъка" else "Пазаруване", { m.toggleShop(r, k.let { x -> if (x > 1) x.roundToInt() else 1 }) }, Modifier.weight(1f),
+                    if (inShop) "В списъка" else "Купи", { m.toggleShop(r, k.let { x -> if (x > 1) x.roundToInt() else 1 }) }, Modifier.weight(1f),
                     kind = BtnKind.Soft, icon = if (inShop) Ic.check else Ic.cart,
                 )
                 Box(Modifier.size(52.dp).press({ menuSheet = true }, scaleTo = 0.9f).clip(CircleShape).background(c.primarySoft), contentAlignment = Alignment.Center) {

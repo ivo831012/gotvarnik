@@ -135,7 +135,7 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Txt("Какво да сготвя?", T.heading, c.ink, maxLines = 1)
                         Txt(
-                            if (m.pantry.isEmpty()) "Отбележи какво имаш – ще ти предложа рецепта"
+                            if (m.pantry.isEmpty()) "Отбележи какво имаш вкъщи"
                             else "Имаш ${m.pantry.size} ${if (m.pantry.size == 1) "продукт" else "продукта"} · $canCook ${if (canCook == 1) "рецепта става" else "рецепти стават"}",
                             T.caption, c.inkMuted, maxLines = 1,
                         )
