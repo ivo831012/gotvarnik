@@ -108,8 +108,15 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         CheckDot(on, round = false)
-                                        Txt(ing.name, T.bodyStrong, if (on) c.inkMuted else c.ink, Modifier.weight(1f), strike = on)
-                                        if (ing.qty.isNotEmpty()) Txt(ing.qty, T.labelBold, c.primaryText, Modifier.weight(0.8f, fill = false), align = androidx.compose.ui.text.style.TextAlign.End)
+                                        val main = bg.anastasov.gotvarnik.data.Qty.main(ing.qty)
+                                        val note = ing.qty.removePrefix(main).trim().trimStart(',', ';').trim().let { n ->
+                                            if (n.startsWith("(") && n.indexOf(')') == n.length - 1) n.substring(1, n.length - 1) else n
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Txt(ing.name, T.bodyStrong, if (on) c.inkMuted else c.ink, strike = on)
+                                            if (note.isNotEmpty()) Txt(note, T.caption, c.inkMuted)
+                                        }
+                                        if (main.isNotEmpty()) Txt(main, T.labelBold, c.primaryText, Modifier.weight(0.5f, fill = false), align = androidx.compose.ui.text.style.TextAlign.End)
                                     }
                                     if (i < r.ingredients.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
                                 }
