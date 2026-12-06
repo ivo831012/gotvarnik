@@ -466,7 +466,9 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             val r = work("Разпознавам текста…") {
                 val text = Ocr.read(ctx, uri) { p -> scope.launch { busyText = "Разпознавам текста… $p%" } }
                 if (text.lines().count { it.isNotBlank() } < 3) throw ImportException("Не успях да прочета текст от снимката. Снимай отблизо, на светло и равно.")
-                RecipeParser.parse(text, "Рецепта от снимка", "manual", "", newId(), System.currentTimeMillis())
+                RecipeParser.parse(text, "Рецепта от снимка", "manual", "", newId(), System.currentTimeMillis()).let { r ->
+                    r.copy(ingredients = r.ingredients.map { if (!it.isGroup && it.qty.isEmpty()) WebRecipe.splitIngredient(it.name) else it })
+                }
             } ?: return@launch
             upsert(listOf(r))
             settings = settings.copy(onboarded = true)
