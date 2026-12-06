@@ -92,6 +92,16 @@ def pick_image(path):
         time.sleep(2)
     print("НЕ НАМЕРИХ СНИМКАТА В ИЗБОРА", flush=True)
 
+def drawer(label, prefix=None):
+    """Към началния екран → иконката горе → пункт от страничното меню."""
+    for _ in range(3):
+        if bounds_of("Какво да сготвя?"): break
+        back()
+    b = bounds_of("Готварник")
+    if b: tap_xy(max(b[0] - 60, 40), (b[1] + b[3]) // 2 + 10)
+    if prefix: shot(prefix + "drawer")
+    tap_text(label)
+
 def run(prefix, full=True):
     sh("pm", "clear", PKG)
     sh("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
@@ -116,20 +126,21 @@ def run(prefix, full=True):
         pick_image(PHOTO); shot(f"{prefix}04-ot-snimka")
         back(); time.sleep(1)
     shot(f"{prefix}05-nachalo")
+    sh("input", "swipe", "500", "1900", "500", "1100", "400"); shot(f"{prefix}05b-skrol")
     long_press_text("Печен карфиол с яйце и подправки"); shot(f"{prefix}06-zadrazh")
     tap_text("Изтрий"); time.sleep(0.3); shot(f"{prefix}07-otmeni")
     tap_text("Отмени"); time.sleep(1); shot(f"{prefix}07b-varnata")
     tap_text("Какво да сготвя?"); tap_text("Яйца"); tap_text("Сирене"); tap_text("Сирене"); tap_text("Кисело мляко")
     shot(f"{prefix}08-izticha")
     back()
-    tap_text("Меню"); tap_text("Гости"); tap_text("Баница"); tap_text("Печен карфиол"); shot(f"{prefix}09-gosti")
+    drawer("Меню за седмицата", prefix); tap_text("Гости"); tap_text("Баница"); tap_text("Печен карфиол"); shot(f"{prefix}09-gosti")
     back()
-    tap_text("Пазаруване"); tap_text("Пазарувам"); shot(f"{prefix}10-pazaruvam")
-    tap_text("Настройки"); tap_text("История на готвенето"); shot(f"{prefix}11-istoria")
+    drawer("Пазаруване"); tap_text("Пазарувам"); shot(f"{prefix}10-pazaruvam")
+    drawer("Настройки"); tap_text("История на готвенето"); shot(f"{prefix}11-istoria")
     back()
     if full:
         sh("input", "swipe", "500", "1800", "500", "600"); shot(f"{prefix}12-nastroiki")
-        tap_text("Рецепти"); time.sleep(1)
+        back(); time.sleep(1)
         share_text(WEB); time.sleep(6); shot(f"{prefix}13-ot-link")
         back()
 

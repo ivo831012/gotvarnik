@@ -54,9 +54,10 @@ fun ShopScreen(m: AppModel) {
     val sel = m.shop.selection.entries.mapNotNull { (id, k) -> m.recipe(id)?.let { it to k } }
     val progress by animateFloatAsState(if (items.isEmpty()) 0f else got.size.toFloat() / items.size, label = "pr")
 
-    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 120.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 40.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                RoundIconButton(Ic.back, { m.back() }, c.surfaceSoft, c.ink)
                 Column(Modifier.weight(1f)) {
                     Txt("Пазаруване", T.big, c.ink)
                     Txt(
@@ -100,7 +101,7 @@ fun ShopScreen(m: AppModel) {
         if (items.isEmpty()) {
             item {
                 EmptyState(Ic.cart, "Няма какво да купуваш", "Отвори рецепта и натисни „Пазаруване“ или добави продукт горе. Може и от „Меню“ – цялата седмица наведнъж.") {
-                    PillButton("Към рецептите", { m.tab(Screen.Home) }, icon = Ic.grid)
+                    PillButton("Към рецептите", { m.open(Screen.Home) }, icon = Ic.grid)
                 }
             }
             return@LazyColumn

@@ -73,6 +73,8 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     var direction by mutableStateOf(1)
     /** скрива долното меню, докато е отворен лист отдолу */
     var navHidden by mutableStateOf(false)
+    /** страничното меню */
+    var drawer by mutableStateOf(false)
 
     var busy by mutableStateOf(false); private set
     var busyText by mutableStateOf(""); private set
@@ -107,6 +109,14 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     // ---------- навигация ----------
     fun go(s: Screen) { direction = 1; stack.add(s) }
+    /** От страничното меню: всичко се отваря над началния екран, „назад“ връща там. */
+    fun open(s: Screen) {
+        drawer = false
+        if (s == Screen.Home) { if (screen != Screen.Home) { direction = -1; stack.clear(); stack.add(Screen.Home) }; return }
+        if (screen == s) return
+        direction = 1; stack.clear(); stack.add(Screen.Home); stack.add(s)
+    }
+
     fun tab(s: Screen) {
         direction = if (tabIndex(s) >= tabIndex(screen)) 1 else -1
         stack.clear(); stack.add(s)

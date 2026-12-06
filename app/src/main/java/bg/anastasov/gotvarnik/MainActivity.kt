@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
                 model.importUris(list)
             }
             Intent.ACTION_VIEW -> i.data?.let { model.importUris(listOf(it)) }
-            OPEN_SHOP -> model.tab(bg.anastasov.gotvarnik.ui.Screen.Shop)
+            OPEN_SHOP -> model.open(bg.anastasov.gotvarnik.ui.Screen.Shop)
         }
         i.action = null
     }

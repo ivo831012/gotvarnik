@@ -86,8 +86,11 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
     val c = LocalColors.current
     val s = m.settings
     var changing by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
-        Txt("Настройки", T.big, c.ink, Modifier.padding(start = 4.dp, top = 24.dp, bottom = 14.dp))
+    Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).statusBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 40.dp)) {
+        Row(Modifier.padding(top = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RoundIconButton(Ic.back, { m.back() }, c.surfaceSoft, c.ink)
+            Txt("Настройки", T.big, c.ink)
+        }
 
         // папка
         Column(Modifier.fillMaxWidth().card(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

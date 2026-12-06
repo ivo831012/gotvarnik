@@ -71,6 +71,7 @@ object Ic {
     val calendar = make("calendar", "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M3 10h18", "M8 3v4M16 3v4")
     val basket = make("basket", "M3 10h18l-2 10H5z", "M7 10l4-6M17 10l-4-6", "M9 14v3M12 14v3M15 14v3")
     val download = make("download", "M12 4v11", "M7 10l5 5 5-5", "M5 20h14")
+    val menu = make("menu", "M4 7h16M4 12h16M4 17h10", stroke = 2.6f)
     val more = make("more", "M12 5h.01M12 12h.01M12 19h.01", stroke = 3.2f)
     val mic = make("mic", "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z", "M5.5 11a6.5 6.5 0 0 0 13 0", "M12 17.5V21")
     val micOff = make("micoff", "M15 9.5V6a3 3 0 0 0-5.6-1.5", "M9 9v2a3 3 0 0 0 4.6 2.5", "M5.5 11a6.5 6.5 0 0 0 10.4 5.2", "M18.5 11a6.4 6.4 0 0 1-.4 2.2", "M12 17.5V21", "M3 3l18 18")

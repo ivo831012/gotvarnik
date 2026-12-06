@@ -75,98 +75,104 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
         val keys = Classify.productKeys(r); keys.isNotEmpty() && keys.count { k -> pantryHas(m.pantry, k) } * 2 >= keys.size
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+    Column(Modifier.fillMaxSize()) {
+    Box {
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                .background(c.header).statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 66.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnimatedVisibility(!searching, Modifier.weight(1f), enter = fadeIn(), exit = fadeOut()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.press({ m.drawer = true }, scaleTo = 0.9f)) {
+                            AppMark(42.dp)
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).offset(x = 5.dp, y = 5.dp).size(20.dp).clip(CircleShape).background(c.accent),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Ic.menu, c.onAccent, 13.dp) }
+                        }
+                        Column {
+                            Txt("Готварник", T.title, c.onHeader)
+                            Txt(
+                                if (m.settings.folderName.isNotEmpty()) "Папка „${m.settings.folderName}“" else "Твоите рецепти",
+                                T.caption, c.onHeader.copy(alpha = 0.85f), maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                AnimatedVisibility(searching, Modifier.weight(1f), enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp).clip(Pill).background(c.surface).padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) Txt("Рецепта или продукт…", T.body, c.inkMuted)
+                        BasicTextField(
+                            query, { query = it }, singleLine = true,
+                            textStyle = T.body.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (m.settings.folderId.isNotEmpty() && !searching) {
+                    RoundIconButton(Ic.refresh, { m.refresh() }, c.onHeader.copy(alpha = 0.18f), c.onHeader)
+                }
+                RoundIconButton(
+                    if (searching) Ic.close else Ic.search,
+                    { if (searching) { searching = false; query = "" } else searching = true },
+                    c.onHeader.copy(alpha = 0.18f), c.onHeader,
+                )
+            }
+        }
+        // „Какво да сготвя?“
+        Row(
+            Modifier.align(Alignment.BottomCenter).offset(y = 44.dp).padding(horizontal = 16.dp).fillMaxWidth()
+                .press({ m.go(Screen.Pantry) }).card(c).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(Modifier.size(48.dp).clip(R14).background(c.accent), contentAlignment = Alignment.Center) { Icon(Ic.basket, c.onAccent, 24.dp) }
+            Column(Modifier.weight(1f)) {
+                Txt("Какво да сготвя?", T.heading, c.ink, maxLines = 1)
+                val soonNames = m.soon.size
+                Txt(
+                    if (soonNames > 0) "$soonNames ${if (soonNames == 1) "продукт изтича" else "продукта изтичат"} · виж какво да сготвиш"
+                    else if (m.pantry.isEmpty()) "Отбележи какво имаш вкъщи"
+                    else "Имаш ${m.pantry.size} ${if (m.pantry.size == 1) "продукт" else "продукта"} · $canCook ${if (canCook == 1) "рецепта става" else "рецепти стават"}",
+                    T.caption, c.inkMuted, maxLines = 1,
+                )
+            }
+            Icon(Ic.chevron, c.inkMuted, 18.dp)
+        }
+    }
+        Spacer(Modifier.height(54.dp))
+        if (m.shown.size > 1) {
+        LazyRow( contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { Chip("Всички", filter == "all") { filter = "all" } }
+            if (anyFav || filter == "fav") item { Chip("♥ Любими", filter == "fav") { filter = if (filter == "fav") "all" else "fav" } }
+            if (anyQuick) item { Chip("До 30 мин", filter == "quick") { filter = if (filter == "quick") "all" else "quick" } }
+            kindCounts.forEach { (k, n) ->
+                item { Chip("${k.label} · $n", filter == k.name) { filter = if (filter == k.name) "all" else k.name } }
+            }
+        }
+        }
+        SectionTitle(
+            when {
+                q.isNotEmpty() || filter != "all" -> "Намерени · ${list.size}"
+                else -> "Рецепти · ${m.shown.size}"
+            },
+            Modifier.padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+        ) { PillButton("Добави", onAdd, kind = BtnKind.Soft, icon = Ic.plus, compact = true) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize().background(c.bg),
-        contentPadding = PaddingValues(bottom = 110.dp),
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Box {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                        .background(c.header).statusBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 66.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AnimatedVisibility(!searching, Modifier.weight(1f), enter = fadeIn(), exit = fadeOut()) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                AppMark(42.dp)
-                                Column {
-                                    Txt("Готварник", T.title, c.onHeader)
-                                    Txt(
-                                        if (m.settings.folderName.isNotEmpty()) "Папка „${m.settings.folderName}“" else "Твоите рецепти",
-                                        T.caption, c.onHeader.copy(alpha = 0.85f), maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                        AnimatedVisibility(searching, Modifier.weight(1f), enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-                            Box(
-                                Modifier.fillMaxWidth().height(44.dp).clip(Pill).background(c.surface).padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (query.isEmpty()) Txt("Рецепта или продукт…", T.body, c.inkMuted)
-                                BasicTextField(
-                                    query, { query = it }, singleLine = true,
-                                    textStyle = T.body.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                        if (m.settings.folderId.isNotEmpty() && !searching) {
-                            RoundIconButton(Ic.refresh, { m.refresh() }, c.onHeader.copy(alpha = 0.18f), c.onHeader)
-                        }
-                        RoundIconButton(
-                            if (searching) Ic.close else Ic.search,
-                            { if (searching) { searching = false; query = "" } else searching = true },
-                            c.onHeader.copy(alpha = 0.18f), c.onHeader,
-                        )
-                    }
-                }
-                // „Какво да сготвя?“
-                Row(
-                    Modifier.align(Alignment.BottomCenter).offset(y = 44.dp).padding(horizontal = 16.dp).fillMaxWidth()
-                        .press({ m.go(Screen.Pantry) }).card(c).padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(Modifier.size(48.dp).clip(R14).background(c.accent), contentAlignment = Alignment.Center) { Icon(Ic.basket, c.onAccent, 24.dp) }
-                    Column(Modifier.weight(1f)) {
-                        Txt("Какво да сготвя?", T.heading, c.ink, maxLines = 1)
-                        val soonNames = m.soon.size
-                        Txt(
-                            if (soonNames > 0) "$soonNames ${if (soonNames == 1) "продукт изтича" else "продукта изтичат"} · виж какво да сготвиш"
-                            else if (m.pantry.isEmpty()) "Отбележи какво имаш вкъщи"
-                            else "Имаш ${m.pantry.size} ${if (m.pantry.size == 1) "продукт" else "продукта"} · $canCook ${if (canCook == 1) "рецепта става" else "рецепти стават"}",
-                            T.caption, c.inkMuted, maxLines = 1,
-                        )
-                    }
-                    Icon(Ic.chevron, c.inkMuted, 18.dp)
-                }
-            }
-        }
-
-        // място за плаващата карта
-        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(46.dp)) }
-
-        // филтри
-        if (m.shown.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow( contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item { Chip("Всички", filter == "all") { filter = "all" } }
-                if (anyFav || filter == "fav") item { Chip("♥ Любими", filter == "fav") { filter = if (filter == "fav") "all" else "fav" } }
-                if (anyQuick) item { Chip("До 30 мин", filter == "quick") { filter = if (filter == "quick") "all" else "quick" } }
-                kindCounts.forEach { (k, n) ->
-                    item { Chip("${k.label} · $n", filter == k.name) { filter = if (filter == k.name) "all" else k.name } }
-                }
-            }
-        }
-
-        // последно готвени
         if (recent.isNotEmpty() && filter == "all" && q.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(top = 4.dp)) {
@@ -194,15 +200,6 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
             }
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            SectionTitle(
-                when {
-                    q.isNotEmpty() || filter != "all" -> "Намерени · ${list.size}"
-                    else -> "Рецепти · ${m.shown.size}"
-                },
-                Modifier.padding(start = 20.dp, end = 16.dp, top = 4.dp),
-            ) { PillButton("Добави", onAdd, kind = BtnKind.Soft, icon = Ic.plus, compact = true) }
-        }
         if (m.shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(Ic.chef, "Още няма рецепти", "Свържи папка от Google Drive в Настройки или добави файлове с бутона „Добави“.") {
@@ -220,6 +217,7 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
                 RecipeTile(m, r, mins[r.id]) { actionsFor = r.id }
             }
         }
+    }
     }
     RecipeActionsSheet(m, actionsFor?.let { m.recipe(it) }) { actionsFor = null }
     }

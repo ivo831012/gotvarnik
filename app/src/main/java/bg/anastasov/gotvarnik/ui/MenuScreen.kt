@@ -38,11 +38,12 @@ fun MenuScreen(m: AppModel) {
     val planned = keys.sumOf { k -> m.menu[k].orEmpty().count { m.recipe(it) != null } }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RoundIconButton(Ic.back, { m.back() }, c.surfaceSoft, c.ink)
                     Column(Modifier.weight(1f)) {
-                        Txt("Меню за седмицата", T.big, c.ink)
+                        Txt("Меню", T.big, c.ink)
                         Txt(if (planned == 0) "Разпредели рецептите по дни" else "$planned ${if (planned == 1) "ястие" else "ястия"} за 7 дни", T.label, c.inkMuted)
                     }
                     PillButton("Гости", { m.go(Screen.Guests) }, kind = BtnKind.Soft, icon = Ic.users, compact = true)

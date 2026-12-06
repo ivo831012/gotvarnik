@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -69,7 +73,7 @@ fun App(m: AppModel) {
     GotvarnikTheme(colors) {
         val c = LocalColors.current
         val bgAnim by animateColorAsState(c.bg, tween(300), label = "bg")
-        BackHandler(enabled = m.stack.size > 1 || (m.screen != Screen.Home && m.screen != Screen.Onboard)) { m.back() }
+        BackHandler(enabled = m.drawer || m.stack.size > 1 || (m.screen != Screen.Home && m.screen != Screen.Onboard)) { if (m.drawer) m.drawer = false else m.back() }
 
         Box(Modifier.fillMaxSize().background(bgAnim)) {
             AnimatedContent(
@@ -96,27 +100,8 @@ fun App(m: AppModel) {
                 }
             }
 
-            // долно меню
-            val tabs = (m.screen == Screen.Home || m.screen == Screen.Shop || m.screen == Screen.Prefs || m.screen == Screen.Menu)
-            AnimatedVisibility(
-                tabs && !m.navHidden, Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically(spring(0.75f, Spring.StiffnessMediumLow)) { it * 2 } + fadeIn(),
-                exit = slideOutVertically(tween(200)) { it * 2 } + fadeOut(),
-            ) {
-                Row(
-                    Modifier.navigationBarsPadding().padding(16.dp).fillMaxWidth()
-                        .shadow(16.dp, Pill, ambientColor = c.shadow, spotColor = c.shadow)
-                        .clip(Pill).background(c.nav).padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val left = m.shop.selection.size + m.shop.extra.size
-                    val w = { sel: Boolean -> if (sel) 2.2f else 1f }
-                    NavTab("Рецепти", Ic.grid, m.screen == Screen.Home, Modifier.weight(w(m.screen == Screen.Home))) { m.tab(Screen.Home) }
-                    NavTab("Меню", Ic.calendar, m.screen == Screen.Menu, Modifier.weight(w(m.screen == Screen.Menu))) { m.tab(Screen.Menu) }
-                    NavTab("Пазаруване", Ic.cart, m.screen == Screen.Shop, Modifier.weight(w(m.screen == Screen.Shop)), badge = left) { m.tab(Screen.Shop) }
-                    NavTab("Настройки", Ic.settings, m.screen == Screen.Prefs, Modifier.weight(w(m.screen == Screen.Prefs))) { m.tab(Screen.Prefs) }
-                }
-            }
+            // странично меню
+            Drawer(m) { addSheet = true }
 
             BottomSheet(addSheet, { addSheet = false }) {
                 androidx.compose.foundation.layout.Column(Modifier.padding(start = 4.dp, top = 4.dp)) {
@@ -127,7 +112,7 @@ fun App(m: AppModel) {
                 if (m.settings.folderId.isNotEmpty()) {
                     SheetOption(Ic.refresh, "Обнови от папката", "Новите рецепти в „${m.settings.folderName}“") { addSheet = false; m.refresh() }
                 } else {
-                    SheetOption(Ic.folder, "Свържи папка от Drive", "Рецептите ще идват сами") { addSheet = false; m.tab(Screen.Prefs) }
+                    SheetOption(Ic.folder, "Свържи папка от Drive", "Рецептите ще идват сами") { addSheet = false; m.open(Screen.Prefs) }
                 }
                 SheetOption(Ic.camera, "Снимай рецепта", "От книга или тефтер – текстът се разпознава") {
                     addSheet = false
@@ -166,30 +151,67 @@ fun App(m: AppModel) {
                 }
             }
 
-            Toast(m.toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tabs) 76.dp else 70.dp), m.toastAction?.first) { m.runToastAction() }
+            Toast(m.toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp), m.toastAction?.first) { m.runToastAction() }
         }
     }
 }
 
 @Composable
-private fun NavTab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
+private fun Drawer(m: AppModel, onAdd: () -> Unit) {
     val c = LocalColors.current
-    val bg by animateColorAsState(if (selected) c.primary else Color.Transparent, label = "tab")
-    val fg by animateColorAsState(if (selected) c.onPrimary else c.onNav, label = "tabfg")
-    Row(
-        modifier.semantics { contentDescription = label }.press(onClick).clip(Pill).background(bg).padding(vertical = 12.dp, horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+    AnimatedVisibility(m.drawer, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
+        Box(Modifier.fillMaxSize().background(Color(0x77000000)).press({ m.drawer = false }, scaleTo = 1f))
+    }
+    AnimatedVisibility(
+        m.drawer,
+        enter = slideInHorizontally(spring(0.85f, Spring.StiffnessMediumLow)) { -it },
+        exit = slideOutHorizontally(tween(220)) { -it },
     ) {
-        Box {
-            Icon(icon, fg, 18.dp)
-            if (badge > 0 && !selected) Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-6).dp).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accent),
-                contentAlignment = Alignment.Center,
-            ) { Txt("$badge", T.caption.copy(fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)), c.onAccent, maxLines = 1) }
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxHeight().width(300.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp))
+                .background(c.bg).press({}, scaleTo = 1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            // глава
+            androidx.compose.foundation.layout.Column(
+                Modifier.fillMaxWidth().background(c.header).statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp),
+            ) {
+                AppMark(52.dp)
+                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+                Txt("Готварник", T.title, c.onHeader)
+                Txt("${m.shown.size} рецепти · версия ${bg.anastasov.gotvarnik.BuildConfig.VERSION_NAME}", T.caption, c.onHeader.copy(alpha = 0.85f))
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            val left = m.shop.selection.size + m.shop.extra.size
+            val planned = (0..6).sumOf { d -> m.menu[dayKey(d)].orEmpty().size }
+            DrawerItem(Ic.grid, "Рецепти", null, m.screen == Screen.Home) { m.open(Screen.Home) }
+            DrawerItem(Ic.basket, "Какво да сготвя?", if (m.soon.isNotEmpty()) "${m.soon.size} изтича" else null, m.screen == Screen.Pantry) { m.open(Screen.Pantry) }
+            DrawerItem(Ic.cart, "Пазаруване", if (left > 0) "$left" else null, m.screen == Screen.Shop) { m.open(Screen.Shop) }
+            DrawerItem(Ic.calendar, "Меню за седмицата", if (planned > 0) "$planned" else null, m.screen == Screen.Menu) { m.open(Screen.Menu) }
+            DrawerItem(Ic.users, "Гости", null, m.screen == Screen.Guests) { m.open(Screen.Guests) }
+            DrawerItem(Ic.history, "История", null, m.screen == Screen.History) { m.open(Screen.History) }
+            Box(Modifier.padding(horizontal = 24.dp, vertical = 8.dp).fillMaxWidth().size(1.dp).background(c.line))
+            DrawerItem(Ic.plus, "Добави рецепта", null, false) { m.drawer = false; onAdd() }
+            DrawerItem(Ic.settings, "Настройки", null, m.screen == Screen.Prefs) { m.open(Screen.Prefs) }
+            androidx.compose.foundation.layout.Spacer(Modifier.size(20.dp))
+            Txt("Разработено от Ивайло Анастасов", T.caption, c.inkMuted, Modifier.padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 16.dp))
         }
-        AnimatedVisibility(selected, enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
-            Txt(label, T.labelBold, fg, maxLines = 1)
-        }
+    }
+}
+
+@Composable
+private fun DrawerItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, badge: String?, selected: Boolean, onClick: () -> Unit) {
+    val c = LocalColors.current
+    val bg by animateColorAsState(if (selected) c.primarySoft else Color.Transparent, label = "di")
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 2.dp).fillMaxWidth().semantics { contentDescription = label }
+            .press(onClick, scaleTo = 0.98f).clip(Pill).background(bg).padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, if (selected) c.onPrimarySoft else c.ink, 22.dp)
+        Txt(label, T.bodyStrong, if (selected) c.onPrimarySoft else c.ink, Modifier.weight(1f), maxLines = 1)
+        if (badge != null) Box(Modifier.clip(Pill).background(c.accent).padding(horizontal = 9.dp, vertical = 3.dp)) { Txt(badge, T.labelBold, c.onAccent, maxLines = 1) }
     }
 }
 
