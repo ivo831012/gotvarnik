@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                 val stream: Uri? = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM)
                 val text = i.getStringExtra(Intent.EXTRA_TEXT)
                 when {
+                    stream != null && (i.type ?: "").startsWith("image/") -> model.importPhoto(stream)
                     stream != null -> model.importUris(listOf(stream))
                     !text.isNullOrBlank() -> model.importText(text)
                 }

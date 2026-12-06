@@ -64,48 +64,69 @@ def tap_xy(x, y):
 def back():
     sh("input", "keyevent", "4"); time.sleep(1.2)
 
-def run(prefix):
+def long_press_text(txt):
+    b = bounds_of(txt)
+    if not b:
+        print("НЕ НАМЕРИХ:", txt, flush=True); return False
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    sh("input", "swipe", str(x), str(y), str(x), str(y), "900"); time.sleep(1.5)
+    return True
+
+def share_image(path):
+    subprocess.run(["adb", "push", path, "/sdcard/Pictures/recepta.jpg"], capture_output=True)
+    sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Pictures/recepta.jpg")
+    time.sleep(3)
+    out = sh("content", "query", "--uri", "content://media/external/images/media", "--projection", "_id:_display_name")
+    ids = re.findall(r"_id=(\d+), _display_name=recepta", out)
+    if not ids:
+        print("НЯМА СНИМКА В ГАЛЕРИЯТА", out[:300], flush=True); return
+    uri = "content://media/external/images/media/" + ids[-1]
+    subprocess.run(["adb", "shell", f"am start -a android.intent.action.SEND -t image/jpeg -n {PKG}/.MainActivity --eu android.intent.extra.STREAM {uri} --grant-read-uri-permission"])
+    time.sleep(25)
+
+def run(prefix, full=True):
     sh("pm", "clear", PKG)
     sh("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+    sh("pm", "grant", PKG, "android.permission.RECORD_AUDIO")
     sh("am", "start", "-n", f"{PKG}/.MainActivity"); time.sleep(6)
     shot(f"{prefix}01-onboarding")
-    tap_text("Папка в Google Drive"); tap_text("Напред"); shot(f"{prefix}02-papka")
-    back()
-    share_text(BANICA); shot(f"{prefix}03-recepta")
-    tap_text("Приготвяне"); shot(f"{prefix}04-stapki")
-    sh("input", "swipe", "500", "600", "500", "1500"); time.sleep(1)
-    tap_text("Купи"); shot(f"{prefix}05-v-spisaka")
-    tap_text("Готвя"); shot(f"{prefix}06-gotvya")
-    for k in range(8):
-        if tap_text("Таймер"):
-            shot(f"{prefix}07-taimer"); break
-        if not tap_text("Следваща стъпка"):
-            break
+    share_text(BANICA); shot(f"{prefix}02-recepta")
+    tap_text("Купи")
+    tap_text("Готвя")
+    b = bounds_of("Стъпка 1 от 5")
+    if b: tap_xy(1000, (b[1] + b[3]) // 2)
+    shot(f"{prefix}03-gotvya-glas")
     for k in range(8):
         if not tap_text("Следваща стъпка"): break
     tap_text("Готово")
     b = bounds_of("Как стана?")
     if b: tap_xy((b[0] + b[2]) // 2 + 60, b[3] + 70)
-    shot(f"{prefix}08-krai")
     back()
-    share_text(KARFIOL); shot(f"{prefix}09-karfiol"); tap_text("Купи")
-    back(); back(); time.sleep(1); shot(f"{prefix}10-nachalo")
-    sh("input", "swipe", "500", "1500", "500", "900"); shot(f"{prefix}11-nachalo-filtri")
-    sh("input", "swipe", "500", "900", "500", "1500")
-    tap_text("Какво да сготвя?"); tap_text("Яйца"); tap_text("Сирене"); tap_text("Кори за баница"); shot(f"{prefix}12-kakvo")
+    share_text(KARFIOL); back(); time.sleep(1)
+    share_image(PHOTO); shot(f"{prefix}04-ot-snimka")
+    back(); back(); time.sleep(1)
+    shot(f"{prefix}05-nachalo")
+    long_press_text("Печен карфиол с яйце и подправки"); shot(f"{prefix}06-zadrazh")
+    tap_text("Изтрий"); time.sleep(0.5); shot(f"{prefix}07-otmeni")
+    tap_text("Отмени"); time.sleep(1)
+    tap_text("Какво да сготвя?"); tap_text("Яйца"); tap_text("Сирене"); tap_text("Сирене"); tap_text("Кисело мляко")
+    shot(f"{prefix}08-izticha")
     back()
-    tap_text("Меню"); b = bounds_of("Днес")
-    if b: tap_xy(990, (b[1] + b[3]) // 2 + 20); tap_text("Баница"); 
-    shot(f"{prefix}13-menu")
-    tap_text("Пазаруване"); tap_text("Добави продукт"); sh("input", "text", "Hlyab"); sh("input", "keyevent", "66"); time.sleep(1)
+    tap_text("Меню"); tap_text("Гости"); tap_text("Баница"); tap_text("Печен карфиол"); shot(f"{prefix}09-gosti")
     back()
-    tap_text("Яйца"); shot(f"{prefix}14-pazaruvane")
-    tap_text("Настройки"); shot(f"{prefix}15-nastroiki")
-    sh("input", "swipe", "500", "1800", "500", "500"); sh("input", "swipe", "500", "1800", "500", "500")
-    tap_text("Провери за нова версия"); time.sleep(4); shot(f"{prefix}16-obnovyavane")
-    tap_text("Рецепти"); time.sleep(1)
+    tap_text("Пазаруване"); tap_text("Пазарувам"); shot(f"{prefix}10-pazaruvam")
+    tap_text("Настройки"); tap_text("История на готвенето"); shot(f"{prefix}11-istoria")
+    back()
+    if full:
+        sh("input", "swipe", "500", "1800", "500", "600"); shot(f"{prefix}12-nastroiki")
+        tap_text("Рецепти"); time.sleep(1)
+        share_text(WEB); time.sleep(6); shot(f"{prefix}13-ot-link")
+        back()
+
+PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recepta.jpg")
+WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "link.txt")
 
 run("svetla-")
 sh("cmd", "uimode", "night", "yes"); time.sleep(2)
-run("tamna-")
+run("tamna-", full=False)
 print("ГОТОВО", flush=True)
