@@ -62,6 +62,7 @@ fun DetailScreen(m: AppModel, r: Recipe) {
     var confirmDelete by remember { mutableStateOf(false) }
     var photoSheet by remember { mutableStateOf(false) }
     var menuSheet by remember { mutableStateOf(false) }
+    var actions by remember { mutableStateOf(false) }
     val u = m.u(r.id)
     val base = remember(r.id) { Classify.portions(r) }
     var portions by rememberSaveable(r.id) { mutableStateOf(base ?: 1) }
@@ -90,6 +91,7 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                         RoundIconButton(if (u.fav) Ic.heartFill else Ic.heart, { m.toggleFav(r.id) }, btnBg, if (u.fav) Color(0xFFFF6B7A) else btnFg)
                         RoundIconButton(Ic.camera, { photoSheet = true }, btnBg, btnFg)
                         RoundIconButton(Ic.share, { sheet = true }, btnBg, btnFg)
+                        RoundIconButton(Ic.more, { actions = true }, btnBg, btnFg)
                     }
                 }
                 Column(Modifier.padding(start = 20.dp, end = 16.dp)) {
@@ -146,6 +148,26 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                     RoundIconButton(Ic.minus, { if (portions > 1) portions-- }, c.primarySoft, c.onPrimarySoft, size = 36.dp)
                     Txt(if (base != null) "$portions" else "×$portions", T.title, c.ink, Modifier.padding(horizontal = 4.dp), align = TextAlign.Center)
                     RoundIconButton(Ic.plus, { if (portions < 40) portions++ }, c.primarySoft, c.onPrimarySoft, size = 36.dp)
+                }
+            }
+
+            // хранителна стойност
+            val nut = remember(r) { bg.anastasov.gotvarnik.data.Nutrition.of(r) }
+            if (nut.known > 0 && nut.kcal > 0) {
+                val per = base?.let { it.toDouble() } ?: 1.0
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().clip(R18).background(c.surfaceSoft).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Ic.flame, c.primaryText, 20.dp)
+                    Column(Modifier.weight(1f)) {
+                        Txt("≈ ${(nut.kcal / per).roundToInt()} ккал · ${(nut.protein / per).roundToInt()} г белтъчини", T.bodyStrong, c.ink)
+                        Txt(
+                            (if (base != null) "на порция" else "за цялата рецепта") + " · приблизително" +
+                                (if (nut.known < nut.total) ", по ${nut.known} от ${nut.total} продукта" else ""),
+                            T.caption, c.inkMuted,
+                        )
+                    }
                 }
             }
 
@@ -250,10 +272,8 @@ fun DetailScreen(m: AppModel, r: Recipe) {
             SheetOption(Ic.text, "Като текст", "Подреден, за чат или бележки") { sheet = false; Sharer.shareText(ctx, Sharer.recipeText(r), r.title) }
             SheetOption(Ic.pdf, "Като PDF", "За печат или имейл") { sheet = false; Sharer.sharePdf(ctx, r) }
             SheetOption(Ic.cart, "Само продуктите", "Списък за пазаруване") { sheet = false; Sharer.shareText(ctx, Sharer.productsText(r), r.title) }
-            if (r.source == "manual") {
-                SheetOption(Ic.trash, "Премахни от Готварник", "Файлът в Drive остава", danger = true) { sheet = false; confirmDelete = true }
-            }
         }
+        RecipeActionsSheet(m, if (actions) r else null) { actions = false }
         BottomSheet(photoSheet, { photoSheet = false }) {
             Txt("Снимка на ястието", T.title, c.ink, Modifier.padding(start = 4.dp, top = 4.dp))
             SheetOption(Ic.camera, "Снимай", "С камерата на телефона") {

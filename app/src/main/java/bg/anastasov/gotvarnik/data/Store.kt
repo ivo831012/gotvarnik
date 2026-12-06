@@ -18,8 +18,12 @@ data class Settings(
     val onboarded: Boolean = false,
     /** Гласово водене в режим „Готвя“ */
     val voice: Boolean = false,
-    /** Махване над екрана = следваща стъпка */
-    val wave: Boolean = true,
+    /** Махване над екрана = следваща стъпка (вече не се ползва) */
+    val wave: Boolean = false,
+    /** Гласови команди в „Готвя“: „следваща“, „назад“, „повтори“, „таймер“ */
+    val listen: Boolean = false,
+    /** Режим „Пазарувам“: екранът не заспива в списъка */
+    val shopAwake: Boolean = false,
 )
 
 data class ShopState(
@@ -39,7 +43,15 @@ data class AppData(
     val menu: Map<String, List<String>> = emptyMap(),
     /** продуктите, отбелязани в „Какво да сготвя?“ */
     val pantry: Set<String> = emptySet(),
+    /** продукти, които изтичат скоро */
+    val soon: Set<String> = emptySet(),
+    /** скрити рецепти от папката (по sourceId) */
+    val hidden: Set<String> = emptySet(),
+    /** кога какво е готвено */
+    val log: List<CookLog> = emptyList(),
 )
+
+data class CookLog(val id: String, val at: Long)
 
 /** Всичко се пази като JSON файлове в паметта на приложението. */
 class Store(context: Context) {
@@ -69,7 +81,8 @@ class Store(context: Context) {
                 folderLink = s.optString("folderLink"), folderId = s.optString("folderId"), folderName = s.optString("folderName"),
                 lastSync = s.optLong("lastSync"), themeMode = s.optInt("themeMode", 0), palette = s.optInt("palette", 0),
                 keepScreenOn = s.optBoolean("keepScreenOn", true), onboarded = s.optBoolean("onboarded", false),
-                voice = s.optBoolean("voice", false), wave = s.optBoolean("wave", true),
+                voice = s.optBoolean("voice", false), wave = false,
+                listen = s.optBoolean("listen", false), shopAwake = s.optBoolean("shopAwake", false),
             )
             val sh = o.optJSONObject("shop") ?: JSONObject()
             val sel = sh.optJSONObject("selection") ?: JSONObject()
@@ -85,7 +98,10 @@ class Store(context: Context) {
             val m = o.optJSONObject("menu") ?: JSONObject()
             val menu = m.keys().asSequence().associateWith { k -> val a = m.getJSONArray(k); (0 until a.length()).map { a.getString(it) } }
             val p = o.optJSONArray("pantry") ?: JSONArray()
-            return AppData(settings, shop, user, menu, (0 until p.length()).map { p.getString(it) }.toSet())
+            fun set(n: String) = (o.optJSONArray(n) ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+            val lg = o.optJSONArray("log") ?: JSONArray()
+            val log = (0 until lg.length()).map { lg.getJSONArray(it) }.map { CookLog(it.getString(0), it.getLong(1)) }
+            return AppData(settings, shop, user, menu, (0 until p.length()).map { p.getString(it) }.toSet(), set("soon"), set("hidden"), log)
         }
 
         fun toJson(d: AppData): JSONObject {
@@ -94,7 +110,7 @@ class Store(context: Context) {
                 put("settings", JSONObject().apply {
                     put("folderLink", st.folderLink); put("folderId", st.folderId); put("folderName", st.folderName)
                     put("lastSync", st.lastSync); put("themeMode", st.themeMode); put("palette", st.palette)
-                    put("keepScreenOn", st.keepScreenOn); put("onboarded", st.onboarded); put("voice", st.voice); put("wave", st.wave)
+                    put("keepScreenOn", st.keepScreenOn); put("onboarded", st.onboarded); put("voice", st.voice); put("listen", st.listen); put("shopAwake", st.shopAwake)
                 })
                 put("shop", JSONObject().apply {
                     put("selection", JSONObject().apply { d.shop.selection.forEach { (k, v) -> put(k, v) } })
@@ -108,6 +124,9 @@ class Store(context: Context) {
                 })
                 put("menu", JSONObject().apply { d.menu.forEach { (k, v) -> put(k, JSONArray(v)) } })
                 put("pantry", JSONArray(d.pantry.toList()))
+                put("soon", JSONArray(d.soon.toList()))
+                put("hidden", JSONArray(d.hidden.toList()))
+                put("log", JSONArray(d.log.map { JSONArray(listOf(it.id, it.at)) }))
             }
         }
     }

@@ -62,6 +62,9 @@ fun App(m: AppModel) {
     var addSheet by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> m.importUris(uris) }
     val pickFiles = { addSheet = false; picker.launch(arrayOf("*/*")) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ocrCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) m.importPhoto(bg.anastasov.gotvarnik.sys.Photos.cameraUri(ctx)) }
+    val ocrGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> u?.let { m.importPhoto(it) } }
 
     GotvarnikTheme(colors) {
         val c = LocalColors.current
@@ -83,6 +86,9 @@ fun App(m: AppModel) {
                     Screen.Shop -> ShopScreen(m)
                     Screen.Menu -> MenuScreen(m)
                     Screen.Pantry -> PantryScreen(m)
+                    Screen.Guests -> GuestsScreen(m)
+                    Screen.History -> HistoryScreen(m)
+                    Screen.Hidden -> HiddenScreen(m)
                     Screen.Prefs -> SettingsScreen(m, pickFiles)
                     Screen.Onboard -> OnboardingScreen(m, pickFiles)
                     is Screen.Detail -> m.recipe(s.id)?.let { DetailScreen(m, it) } ?: Box(Modifier.fillMaxSize())
@@ -115,7 +121,7 @@ fun App(m: AppModel) {
             BottomSheet(addSheet, { addSheet = false }) {
                 androidx.compose.foundation.layout.Column(Modifier.padding(start = 4.dp, top = 4.dp)) {
                     Txt("Добави рецепта", T.title, c.ink)
-                    Txt("Google Docs, PDF, Word или текст", T.caption, c.inkMuted)
+                    Txt("Файл, снимка или линк – от браузъра може и със „Сподели“", T.caption, c.inkMuted)
                 }
                 SheetOption(Ic.fileAdd, "Избери файлове", "Drive → папката → маркирай една или няколко", onClick = pickFiles)
                 if (m.settings.folderId.isNotEmpty()) {
@@ -123,7 +129,13 @@ fun App(m: AppModel) {
                 } else {
                     SheetOption(Ic.folder, "Свържи папка от Drive", "Рецептите ще идват сами") { addSheet = false; m.tab(Screen.Prefs) }
                 }
-                SheetOption(Ic.clipboard, "Постави от клипборда", "Текст на рецепта или линк към Google Doc") {
+                SheetOption(Ic.camera, "Снимай рецепта", "От книга или тефтер – текстът се разпознава") {
+                    addSheet = false
+                    runCatching { bg.anastasov.gotvarnik.sys.Photos.cameraFile(ctx).delete(); ocrCamera.launch(bg.anastasov.gotvarnik.sys.Photos.cameraUri(ctx)) }
+                        .onFailure { m.error = "Камерата не се отвори." }
+                }
+                SheetOption(Ic.image, "Рецепта от снимка", "Вече снимана – от галерията") { addSheet = false; ocrGallery.launch("image/*") }
+                SheetOption(Ic.clipboard, "Постави от клипборда", "Текст, линк към сайт с рецепта или Google Doc") {
                     addSheet = false
                     val t = clip.getText()?.text
                     if (t.isNullOrBlank()) m.error = "Клипбордът е празен." else m.importText(t)
@@ -154,7 +166,7 @@ fun App(m: AppModel) {
                 }
             }
 
-            Toast(m.toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tabs) 76.dp else 70.dp))
+            Toast(m.toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tabs) 76.dp else 70.dp), m.toastAction?.first) { m.runToastAction() }
         }
     }
 }

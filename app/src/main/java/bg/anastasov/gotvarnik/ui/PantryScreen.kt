@@ -44,9 +44,9 @@ fun PantryScreen(m: AppModel) {
     var all by rememberSaveable { mutableStateOf(false) }
 
     // всички продукти: ключ → име за показване, колко рецепти го ползват
-    val products = remember(m.recipes) {
+    val products = remember(m.shown) {
         val names = LinkedHashMap<String, String>(); val cnt = HashMap<String, Int>()
-        m.recipes.forEach { r ->
+        m.shown.forEach { r ->
             val keys = Classify.productKeys(r)
             r.realIngredients.forEach { ing ->
                 val k = Shopping.keyOf(ing.name)
@@ -60,13 +60,14 @@ fun PantryScreen(m: AppModel) {
     val shown = products.filter { (k, n) -> q.isEmpty() || n.contains(q, true) || k.contains(q, true) }
         .let { l -> if (all || q.isNotEmpty()) l else (l.filter { it.first in m.pantry } + l.filter { it.first !in m.pantry }.take(24)).distinct() }
 
-    data class Match(val r: bg.anastasov.gotvarnik.data.Recipe, val have: Int, val total: Int, val missing: List<String>)
-    val matches = if (m.pantry.isEmpty()) emptyList() else m.recipes.map { r ->
+    data class Match(val r: bg.anastasov.gotvarnik.data.Recipe, val have: Int, val total: Int, val missing: List<String>, val uses: List<String>)
+    val matches = if (m.pantry.isEmpty()) emptyList() else m.shown.map { r ->
         val keys = Classify.productKeys(r)
         val miss = keys.filter { !pantryHas(m.pantry, it) }
         val names = miss.map { k -> r.realIngredients.firstOrNull { Shopping.keyOf(it.name) == k }?.name?.replace(Regex("""\s*\(.*?\)"""), "")?.trim() ?: k }
-        Match(r, keys.size - miss.size, keys.size, names)
-    }.filter { it.have > 0 }.sortedWith(compareBy<Match> { it.missing.size }.thenByDescending { it.have })
+        val uses = keys.filter { k -> pantryHas(m.soon, k) }.map { k -> products.firstOrNull { it.first == k }?.second ?: k }
+        Match(r, keys.size - miss.size, keys.size, names, uses)
+    }.filter { it.have > 0 }.sortedWith(compareByDescending<Match> { it.uses.size }.thenBy { it.missing.size }.thenByDescending { it.have })
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
@@ -81,7 +82,7 @@ fun PantryScreen(m: AppModel) {
                 }
                 Spacer(Modifier.height(14.dp))
                 Txt("Какво да сготвя?", T.big, c.onHeader)
-                Txt("Отбележи продуктите, които имаш вкъщи", T.label, c.onHeader.copy(alpha = 0.9f))
+                Txt("Докосни какво имаш · още веднъж = изтича скоро", T.label, c.onHeader.copy(alpha = 0.9f))
                 Spacer(Modifier.height(14.dp))
                 Row(
                     Modifier.fillMaxWidth().height(46.dp).clip(Pill).background(c.surface).padding(horizontal = 16.dp),
@@ -105,7 +106,7 @@ fun PantryScreen(m: AppModel) {
                 Modifier.fillMaxWidth().padding(16.dp).animateContentSize(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                shown.forEach { (k, n) -> HaveChip(n, k in m.pantry) { m.togglePantry(k) } }
+                shown.forEach { (k, n) -> HaveChip(n, k in m.pantry, k in m.soon) { m.togglePantry(k) } }
                 if (q.isEmpty() && products.size > 24) {
                     Box(Modifier.press({ all = !all }).clip(Pill).padding(horizontal = 12.dp, vertical = 9.dp)) {
                         Txt(if (all) "По-малко" else "Още ${products.size - shown.size}…", T.labelBold, c.primaryText)
@@ -134,6 +135,10 @@ fun PantryScreen(m: AppModel) {
                                 if (full) "Имаш всичко!" else "Имаш ${mt.have} от ${mt.total}",
                                 T.labelBold, if (full) c.success else c.primaryText,
                             )
+                            if (mt.uses.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Ic.flame, c.danger, 14.dp)
+                                Txt("Използва: " + mt.uses.joinToString(", ").lowercase(), T.caption, c.danger, maxLines = 1)
+                            }
                         }
                     }
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(Pill).background(c.line)) {
@@ -153,15 +158,15 @@ fun PantryScreen(m: AppModel) {
 }
 
 @Composable
-private fun HaveChip(text: String, on: Boolean, onClick: () -> Unit) {
+private fun HaveChip(text: String, on: Boolean, soon: Boolean, onClick: () -> Unit) {
     val c = LocalColors.current
-    val bg by animateColorAsState(if (on) c.primary else c.surface, label = "hc")
-    val fg by animateColorAsState(if (on) c.onPrimary else c.ink, label = "hcf")
+    val bg by animateColorAsState(if (soon) c.accent else if (on) c.primary else c.surface, label = "hc")
+    val fg by animateColorAsState(if (soon) c.onAccent else if (on) c.onPrimary else c.ink, label = "hcf")
     Row(
-        Modifier.press(onClick, scaleTo = 0.94f).clip(Pill).background(bg).padding(start = if (on) 10.dp else 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+        Modifier.press(onClick, scaleTo = 0.94f).clip(Pill).background(bg).padding(start = if (on || soon) 10.dp else 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (on) Icon(Ic.check, fg, 14.dp)
+        if (soon) Icon(Ic.flame, fg, 14.dp) else if (on) Icon(Ic.check, fg, 14.dp)
         Txt(text, T.labelBold, fg, maxLines = 1)
     }
 }

@@ -134,7 +134,7 @@ object Classify {
 
     /** Общо време в минути (сбор от редовете с време; при диапазон – горната граница). */
     fun minutes(r: Recipe): Int? {
-        val lines = r.meta.filter { m -> Regex("""(мин|час)""", RegexOption.IGNORE_CASE).containsMatchIn(m.value) }
+        val lines = r.meta.filter { m -> Regex("""(мин|час|\d\s*ч(?![а-я.]))""", RegexOption.IGNORE_CASE).containsMatchIn(m.value) }
         if (lines.isEmpty()) return null
         lines.firstOrNull { it.key.contains("общо", true) }?.let { return toMin(it.value) }
         val sum = lines.mapNotNull { toMin(it.value) }.sum()

@@ -45,6 +45,7 @@ fun MenuScreen(m: AppModel) {
                         Txt("Меню за седмицата", T.big, c.ink)
                         Txt(if (planned == 0) "Разпредели рецептите по дни" else "$planned ${if (planned == 1) "ястие" else "ястия"} за 7 дни", T.label, c.inkMuted)
                     }
+                    PillButton("Гости", { m.go(Screen.Guests) }, kind = BtnKind.Soft, icon = Ic.users, compact = true)
                 }
             }
             if (planned > 0) item {
@@ -87,9 +88,9 @@ fun MenuScreen(m: AppModel) {
         BottomSheet(pickFor != null, { pickFor = null }) {
             val d = pickFor ?: 0
             Txt("Какво ще готвиш – ${dayLabel(d).first.lowercase()}?", T.title, c.ink, Modifier.padding(start = 4.dp, top = 4.dp))
-            if (m.recipes.isEmpty()) Txt("Още няма рецепти.", T.body, c.inkMuted, Modifier.padding(4.dp))
+            if (m.shown.isEmpty()) Txt("Още няма рецепти.", T.body, c.inkMuted, Modifier.padding(4.dp))
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                m.recipes.sortedWith(compareByDescending<bg.anastasov.gotvarnik.data.Recipe> { m.u(it.id).fav }.thenBy { it.title.lowercase() }).forEach { r ->
+                m.shown.sortedWith(compareByDescending<bg.anastasov.gotvarnik.data.Recipe> { m.u(it.id).fav }.thenBy { it.title.lowercase() }).forEach { r ->
                     val inDay = r.id in m.menu[dayKey(d)].orEmpty()
                     Row(
                         Modifier.fillMaxWidth().press({ if (inDay) m.removeFromMenu(dayKey(d), r.id) else m.addToMenu(dayKey(d), r.id); pickFor = null })

@@ -42,6 +42,13 @@ fun ShopScreen(m: AppModel) {
     val ctx = LocalContext.current
     val items = Shopping.full(m.recipes, m.shop)
     var extra by rememberSaveable { mutableStateOf("") }
+    val awake = m.settings.shopAwake
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(awake) {
+        val old = view.keepScreenOn
+        if (awake) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = old }
+    }
     val todo = items.filter { it.key !in m.shop.checked }
     val got = items.filter { it.key in m.shop.checked }
     val sel = m.shop.selection.entries.mapNotNull { (id, k) -> m.recipe(id)?.let { it to k } }
@@ -61,6 +68,16 @@ fun ShopScreen(m: AppModel) {
                 if (items.isNotEmpty()) RoundIconButton(Ic.share, {
                     Sharer.shareText(ctx, Sharer.shoppingText(items, m.shop.checked, sel.map { it.first.title }), "За пазаруване")
                 }, c.primarySoft, c.onPrimarySoft)
+            }
+        }
+        if (items.isNotEmpty()) item {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    if (awake) "Пазарувам…" else "Пазарувам", { m.updateSettings { it.copy(shopAwake = !it.shopAwake) }; if (!awake) m.showToast("Екранът няма да заспи, докато пазаруваш") },
+                    Modifier.weight(1f), kind = if (awake) BtnKind.Primary else BtnKind.Soft, icon = if (awake) Ic.check else Ic.basket, compact = true,
+                )
+                PillButton("Viber", { Sharer.shareViber(ctx, Sharer.shoppingText(items, m.shop.checked, sel.map { it.first.title })) },
+                    Modifier.weight(1f), kind = BtnKind.Soft, icon = Ic.share, compact = true)
             }
         }
         item {

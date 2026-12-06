@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import bg.anastasov.gotvarnik.data.AppData
 import bg.anastasov.gotvarnik.data.Classify
+import bg.anastasov.gotvarnik.data.CookLog
+import bg.anastasov.gotvarnik.data.WebRecipe
+import bg.anastasov.gotvarnik.sys.Ocr
 import bg.anastasov.gotvarnik.data.ImportException
 import bg.anastasov.gotvarnik.data.RecipeUser
 import bg.anastasov.gotvarnik.sys.CookTimer
@@ -38,6 +41,9 @@ sealed interface Screen {
     data object Prefs : Screen
     data object Menu : Screen
     data object Pantry : Screen
+    data object Guests : Screen
+    data object History : Screen
+    data object Hidden : Screen
     data class Detail(val id: String) : Screen
     data class Cook(val id: String) : Screen
     data object Onboard : Screen
@@ -52,6 +58,11 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     var user by mutableStateOf<Map<String, RecipeUser>>(emptyMap()); private set
     var menu by mutableStateOf<Map<String, List<String>>>(emptyMap()); private set
     var pantry by mutableStateOf<Set<String>>(emptySet()); private set
+    var soon by mutableStateOf<Set<String>>(emptySet()); private set
+    var hidden by mutableStateOf<Set<String>>(emptySet()); private set
+    var log by mutableStateOf<List<CookLog>>(emptyList()); private set
+    /** рецептите без скритите */
+    val shown: List<Recipe> get() = if (hidden.isEmpty()) recipes else recipes.filter { it.source != "folder" || it.sourceId !in hidden }
     var timers by mutableStateOf<List<CookTimer>>(emptyList()); private set
     /** обновяване: null – нищо; иначе текст на състоянието */
     var update by mutableStateOf<UpdateState>(UpdateState.Idle)
@@ -66,6 +77,8 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     var busy by mutableStateOf(false); private set
     var busyText by mutableStateOf(""); private set
     var toast by mutableStateOf<String?>(null); private set
+    /** бутон в съобщението, напр. „Отмени“ */
+    var toastAction by mutableStateOf<Pair<String, () -> Unit>?>(null); private set
     var error by mutableStateOf<String?>(null)
     private var toastJob: Job? = null
 
@@ -80,6 +93,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     private fun apply(d: AppData) {
         settings = d.settings; shop = d.shop; user = d.user; menu = d.menu; pantry = d.pantry
+        soon = d.soon; hidden = d.hidden; log = d.log
     }
 
     /** При връщане в приложението – уиджетът може да е отметнал нещо. */
@@ -106,15 +120,21 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     }
     private fun tabIndex(s: Screen) = when (s) { Screen.Home -> 0; Screen.Menu -> 1; Screen.Shop -> 2; Screen.Prefs -> 3; else -> 0 }
 
-    fun showToast(msg: String) {
+    fun showToast(msg: String, action: Pair<String, () -> Unit>? = null) {
         toastJob?.cancel()
-        toast = msg
-        toastJob = scope.launch { delay(2200); toast = null }
+        toast = msg; toastAction = action
+        toastJob = scope.launch { delay(if (action != null) 4500 else 2200); toast = null; toastAction = null }
+    }
+
+    fun runToastAction() {
+        val a = toastAction ?: return
+        toastJob?.cancel(); toast = null; toastAction = null
+        a.second()
     }
 
     // ---------- запис ----------
     private fun persist() {
-        val r = recipes; val d = AppData(settings, shop, user, menu, pantry)
+        val r = recipes; val d = AppData(settings, shop, user, menu, pantry, soon, hidden, log)
         scope.launch(Dispatchers.IO) {
             synchronized(Store::class.java) { store.saveRecipes(r); store.save(d) }
             runCatching { ShopWidget.refresh(ctx) }
@@ -177,7 +197,12 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         showToast(if (now) "Добавена в любими" else "Махната от любими")
     }
 
-    fun markCooked(id: String) = editUser(id) { it.copy(lastCooked = System.currentTimeMillis()) }
+    fun markCooked(id: String) {
+        val now = System.currentTimeMillis()
+        // едно готвене не се брои два пъти, ако отвориш края отново до 3 часа
+        if (log.none { it.id == id && now - it.at < 3 * 3600_000L }) log = log + CookLog(id, now)
+        editUser(id) { it.copy(lastCooked = now) }
+    }
     fun setRating(id: String, stars: Int) = editUser(id) { it.copy(rating = stars) }
     fun setNote(id: String, note: String) = editUser(id) { it.copy(note = note.trim()) }
 
@@ -221,8 +246,16 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     }
 
     // ---------- какво да сготвя ----------
-    fun togglePantry(key: String) { pantry = if (key in pantry) pantry - key else pantry + key; persist() }
-    fun clearPantry() { pantry = emptySet(); persist() }
+    /** Три състояния: няма → имам → изтича скоро → няма. */
+    fun togglePantry(key: String) {
+        when {
+            key !in pantry -> pantry = pantry + key
+            key !in soon -> soon = soon + key
+            else -> { pantry = pantry - key; soon = soon - key }
+        }
+        persist()
+    }
+    fun clearPantry() { pantry = emptySet(); soon = emptySet(); persist() }
 
     // ---------- таймери ----------
     fun startTimer(label: String, seconds: Int) {
@@ -265,12 +298,28 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     }
 
     // ---------- рецепти ----------
-    fun delete(r: Recipe) {
-        recipes = recipes.filter { it.id != r.id }
+    /** Изтрива (ръчно добавена) или скрива (от папката) – с „Отмени“. */
+    fun remove(r: Recipe) {
+        val oldRecipes = recipes; val oldShop = shop; val oldMenu = menu; val oldHidden = hidden
+        if (stack.lastOrNull() == Screen.Detail(r.id)) back()
         shop = shop.copy(selection = shop.selection - r.id)
         menu = menu.mapValues { (_, v) -> v - r.id }.filterValues { it.isNotEmpty() }
+        val folder = r.source == "folder"
+        if (folder) hidden = hidden + r.sourceId else recipes = recipes.filter { it.id != r.id }
         persist()
-        showToast("Рецептата е премахната")
+        showToast(if (folder) "Скрита: ${r.title}" else "Изтрита: ${r.title}", "Отмени" to {
+            recipes = oldRecipes; shop = oldShop; menu = oldMenu; hidden = oldHidden; persist()
+        })
+    }
+
+    fun delete(r: Recipe) = remove(r)
+
+    fun unhide(sourceId: String) { hidden = hidden - sourceId; persist(); showToast("Рецептата е върната") }
+
+    fun toggleSoon(key: String) {
+        soon = if (key in soon) soon - key else soon + key
+        if (key in soon && key !in pantry) pantry = pantry + key
+        persist()
     }
 
     private fun upsert(newOnes: List<Recipe>) {
@@ -389,6 +438,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         val folder = if (text.contains("/folders/")) Importer.folderIdFrom(text) else null
         if (folder != null) { connectFolder(text) { if (it && screen == Screen.Onboard) finishOnboarding() }; return }
         val docId = Importer.docIdFrom(text)
+        val web = WebRecipe.urlIn(text)?.takeIf { text.replace(it, "").lines().count { l -> l.isNotBlank() } < 3 }
         val fileId = Importer.fileIdFrom(text)
         scope.launch {
             val r = work("Добавям…") {
@@ -396,6 +446,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
                 when {
                     docId != null -> RecipeParser.parse(Importer.docText(docId), "", "manual", docId, newId(), now)
                     fileId != null -> RecipeParser.parse(Importer.fileText(ctx, fileId), "", "manual", fileId, newId(), now)
+                    web != null -> { busyText = "Чета страницата…"; WebRecipe.parse(WebRecipe.fetch(web), web, newId(), now) }
                     text.lines().count { it.isNotBlank() } >= 3 -> RecipeParser.parse(text, "", "manual", "", newId(), now)
                     else -> throw ImportException("Споделеният текст не прилича на рецепта.")
                 }
@@ -405,6 +456,27 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             persist()
             afterImport(listOf(r), 0)
         }
+    }
+
+    /** Снимка на рецепта от книга или тефтер → текст → рецепта. */
+    fun importPhoto(uri: Uri) {
+        scope.launch {
+            val r = work("Разпознавам текста…") {
+                val text = Ocr.read(ctx, uri) { p -> scope.launch { busyText = "Разпознавам текста… $p%" } }
+                if (text.lines().count { it.isNotBlank() } < 3) throw ImportException("Не успях да прочета текст от снимката. Снимай отблизо, на светло и равно.")
+                RecipeParser.parse(text, "Рецепта от снимка", "manual", "", newId(), System.currentTimeMillis())
+            } ?: return@launch
+            upsert(listOf(r))
+            settings = settings.copy(onboarded = true)
+            persist()
+            afterImport(listOf(r), 0)
+            showToast("Провери текста – снимките понякога се четат с грешки")
+        }
+    }
+
+    fun renameRecipe(id: String, title: String) {
+        val t = title.trim(); if (t.isEmpty()) return
+        recipes = recipes.map { if (it.id == id) it.copy(title = t) else it }; persist()
     }
 
     private fun afterImport(list: List<Recipe>, failed: Int) {

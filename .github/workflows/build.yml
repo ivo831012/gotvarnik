@@ -29,12 +29,18 @@ jobs:
           curl -fsSL -o app/src/main/res/font/manrope.ttf "https://github.com/google/fonts/raw/main/ofl/manrope/Manrope%5Bwght%5D.ttf"
           ls -la app/src/main/res/font
 
+      - name: Български речник за разпознаване на текст (tesseract-ocr/tessdata_fast, Apache 2.0)
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          curl -fsSL -o app/src/main/assets/tessdata/bul.traineddata "https://github.com/tesseract-ocr/tessdata_fast/raw/main/bul.traineddata"
+          ls -la app/src/main/assets/tessdata
+
       - name: Билд
         run: gradle --no-daemon assembleRelease
 
       - name: Име на APK
         run: |
-          V="1.1.${{ github.run_number }}"
+          V="1.2.${{ github.run_number }}"
           echo "V=$V" >> $GITHUB_ENV
           cp app/build/outputs/apk/release/app-release.apk "gotvarnik-$V.apk"
 

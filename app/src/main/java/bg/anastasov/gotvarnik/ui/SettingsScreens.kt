@@ -133,6 +133,14 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
             Icon(Ic.chevron, c.inkMuted, 18.dp)
         }
 
+        Spacer(Modifier.height(12.dp))
+        NavCard(Ic.history, "История на готвенето", if (m.log.isEmpty()) "Още нищо не е сготвено" else "${m.log.size} ${if (m.log.size == 1) "готвене" else "готвения"}") { m.go(Screen.History) }
+        val hiddenN = m.recipes.count { it.source == "folder" && it.sourceId in m.hidden }
+        if (hiddenN > 0) {
+            Spacer(Modifier.height(12.dp))
+            NavCard(Ic.eyeOff, "Скрити рецепти", "$hiddenN от папката · докосни, за да ги върнеш") { m.go(Screen.Hidden) }
+        }
+
         // изглед
         Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth().card(c).padding(16.dp)) {
@@ -182,16 +190,24 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
             Toggle(s.voice)
         }
         Spacer(Modifier.height(12.dp))
+        val micPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) m.updateSettings { it.copy(listen = true) }
+        }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
         Row(
-            Modifier.fillMaxWidth().press({ m.updateSettings { it.copy(wave = !it.wave) } }, scaleTo = 0.99f).card(c).padding(16.dp),
+            Modifier.fillMaxWidth().press({
+                if (s.listen) m.updateSettings { it.copy(listen = false) }
+                else if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
+                else m.updateSettings { it.copy(listen = true) }
+            }, scaleTo = 0.99f).card(c).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Tile(Ic.hand, c.primarySoft, c.onPrimarySoft)
+            Tile(Ic.mic, c.primarySoft, c.onPrimarySoft)
             Column(Modifier.weight(1f)) {
-                Txt("Махни с ръка – следваща стъпка", T.bodyStrong, c.ink)
-                Txt("Без да пипаш екрана с мръсни ръце", T.caption, c.inkMuted)
+                Txt("Гласови команди", T.bodyStrong, c.ink)
+                Txt("„Следваща“, „назад“, „повтори“, „таймер“ – без да пипаш екрана", T.caption, c.inkMuted)
             }
-            Toggle(s.wave)
+            Toggle(s.listen)
         }
 
         // обновяване
@@ -255,6 +271,22 @@ private fun UpdateCard(m: AppModel) {
             }
             else -> PillButton("Провери за нова версия", { m.checkUpdate() }, Modifier.fillMaxWidth(), kind = BtnKind.Soft, icon = Ic.refresh)
         }
+    }
+}
+
+@Composable
+fun NavCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    val c = LocalColors.current
+    Row(
+        Modifier.fillMaxWidth().press(onClick).card(c).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Tile(icon, c.primarySoft, c.onPrimarySoft)
+        Column(Modifier.weight(1f)) {
+            Txt(title, T.heading, c.ink)
+            Txt(sub, T.caption, c.inkMuted)
+        }
+        Icon(Ic.chevron, c.inkMuted, 18.dp)
     }
 }
 

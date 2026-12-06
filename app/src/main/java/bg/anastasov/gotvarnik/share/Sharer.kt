@@ -260,4 +260,12 @@ object Sharer {
         doc.close()
         shareFile(ctx, f, "application/pdf", r.title)
     }
+
+    /** Направо във Viber; ако го няма – обикновеното споделяне. */
+    fun shareViber(ctx: android.content.Context, text: String) {
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, text).setPackage("com.viber.voip")
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { ctx.startActivity(i) } catch (_: android.content.ActivityNotFoundException) { shareText(ctx, text, "За пазаруване") }
+    }
 }

@@ -53,11 +53,12 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
     var searching by rememberSaveable { mutableStateOf(false) }
     /** "all", "fav", "quick" или името на вида */
     var filter by rememberSaveable { mutableStateOf("all") }
+    var actionsFor by remember { mutableStateOf<String?>(null) }
 
-    val kinds = remember(m.recipes) { m.recipes.associate { it.id to Classify.kind(it) } }
-    val mins = remember(m.recipes) { m.recipes.associate { it.id to Classify.minutes(it) } }
+    val kinds = remember(m.shown) { m.shown.associate { it.id to Classify.kind(it) } }
+    val mins = remember(m.shown) { m.shown.associate { it.id to Classify.minutes(it) } }
     val q = query.trim()
-    val list = m.recipes.sortedBy { it.title.lowercase() }.filter { r ->
+    val list = m.shown.sortedBy { it.title.lowercase() }.filter { r ->
         (q.isEmpty() || r.title.contains(q, true) || r.ingredients.any { it.name.contains(q, true) }) &&
             when (filter) {
                 "all" -> true
@@ -67,13 +68,14 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
             }
     }
     val kindCounts = kinds.values.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
-    val anyFav = m.recipes.any { m.u(it.id).fav }
+    val anyFav = m.shown.any { m.u(it.id).fav }
     val anyQuick = mins.values.any { (it ?: Int.MAX_VALUE) <= 30 }
-    val recent = m.recipes.filter { m.u(it.id).lastCooked > 0 }.sortedByDescending { m.u(it.id).lastCooked }.take(8)
-    val canCook = if (m.pantry.isEmpty()) 0 else m.recipes.count { r ->
+    val recent = m.shown.filter { m.u(it.id).lastCooked > 0 }.sortedByDescending { m.u(it.id).lastCooked }.take(8)
+    val canCook = if (m.pantry.isEmpty()) 0 else m.shown.count { r ->
         val keys = Classify.productKeys(r); keys.isNotEmpty() && keys.count { k -> pantryHas(m.pantry, k) } * 2 >= keys.size
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize().background(c.bg),
@@ -134,8 +136,10 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
                     Box(Modifier.size(48.dp).clip(R14).background(c.accent), contentAlignment = Alignment.Center) { Icon(Ic.basket, c.onAccent, 24.dp) }
                     Column(Modifier.weight(1f)) {
                         Txt("Какво да сготвя?", T.heading, c.ink, maxLines = 1)
+                        val soonNames = m.soon.size
                         Txt(
-                            if (m.pantry.isEmpty()) "Отбележи какво имаш вкъщи"
+                            if (soonNames > 0) "$soonNames ${if (soonNames == 1) "продукт изтича" else "продукта изтичат"} · виж какво да сготвиш"
+                            else if (m.pantry.isEmpty()) "Отбележи какво имаш вкъщи"
                             else "Имаш ${m.pantry.size} ${if (m.pantry.size == 1) "продукт" else "продукта"} · $canCook ${if (canCook == 1) "рецепта става" else "рецепти стават"}",
                             T.caption, c.inkMuted, maxLines = 1,
                         )
@@ -146,7 +150,7 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
         }
 
         // филтри
-        if (m.recipes.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (m.shown.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
             LazyRow(
                 Modifier.padding(top = 58.dp), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -164,7 +168,12 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
         if (recent.isNotEmpty() && filter == "all" && q.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(top = 4.dp)) {
-                    Txt("Последно готвени", T.heading, c.ink, Modifier.padding(start = 20.dp, bottom = 10.dp))
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt("Последно готвени", T.heading, c.ink, Modifier.weight(1f))
+                        Row(Modifier.press({ m.go(Screen.History) }).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Txt("История", T.labelBold, c.primaryText); Icon(Ic.chevron, c.primaryText, 16.dp)
+                        }
+                    }
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(recent, key = { "r" + it.id }) { r ->
                             Row(
@@ -187,12 +196,12 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
             SectionTitle(
                 when {
                     q.isNotEmpty() || filter != "all" -> "Намерени · ${list.size}"
-                    else -> "Рецепти · ${m.recipes.size}"
+                    else -> "Рецепти · ${m.shown.size}"
                 },
-                Modifier.padding(start = 20.dp, end = 16.dp, top = if (m.recipes.size > 1) 4.dp else 62.dp),
+                Modifier.padding(start = 20.dp, end = 16.dp, top = if (m.shown.size > 1) 4.dp else 62.dp),
             ) { PillButton("Добави", onAdd, kind = BtnKind.Soft, icon = Ic.plus, compact = true) }
         }
-        if (m.recipes.isEmpty()) {
+        if (m.shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(Ic.chef, "Още няма рецепти", "Свържи папка от Google Drive в Настройки или добави файлове с бутона „Добави“.") {
                     PillButton("Добави рецепта", onAdd, icon = Ic.plus)
@@ -206,18 +215,20 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
         items(list.size, key = { list[it].id }) { i ->
             val r = list[i]
             Appear(i, Modifier.padding(start = if (i % 2 == 0) 16.dp else 0.dp, end = if (i % 2 == 1) 16.dp else 0.dp)) {
-                RecipeTile(m, r, mins[r.id])
+                RecipeTile(m, r, mins[r.id]) { actionsFor = r.id }
             }
         }
+    }
+    RecipeActionsSheet(m, actionsFor?.let { m.recipe(it) }) { actionsFor = null }
     }
 }
 
 @Composable
-private fun RecipeTile(m: AppModel, r: Recipe, minutes: Int?) {
+private fun RecipeTile(m: AppModel, r: Recipe, minutes: Int?, onLong: () -> Unit) {
     val c = LocalColors.current
     val u = m.u(r.id)
     val photo = rememberPhoto(u.photo, 600)
-    Column(Modifier.fillMaxWidth().heightIn(min = 150.dp).press({ m.go(Screen.Detail(r.id)) }).card(c)) {
+    Column(Modifier.fillMaxWidth().heightIn(min = 150.dp).pressLong({ m.go(Screen.Detail(r.id)) }, onLong).card(c)) {
         if (photo != null) {
             Box(Modifier.fillMaxWidth().height(96.dp)) {
                 Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

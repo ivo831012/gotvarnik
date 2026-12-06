@@ -34,10 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.Manifest
 import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
@@ -55,7 +51,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import bg.anastasov.gotvarnik.data.Classify
 import bg.anastasov.gotvarnik.data.Recipe
+import bg.anastasov.gotvarnik.sys.Cmd
 import bg.anastasov.gotvarnik.sys.Timers
+import bg.anastasov.gotvarnik.sys.VoiceCommands
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -77,7 +75,6 @@ fun CookScreen(m: AppModel, r: Recipe) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val voiceOn = m.settings.voice
-    val waveOn = m.settings.wave
 
     // известия за таймерите (Android 13+)
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -102,23 +99,46 @@ fun CookScreen(m: AppModel, r: Recipe) {
         tts.speak(say)
     }
 
-    // махване с ръка над екрана → следваща стъпка
-    val nextStep by rememberUpdatedState { if (pager.currentPage < n) scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }
-    DisposableEffect(waveOn) {
-        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val sensor = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)
-        var nearAt = 0L; var last = 0L
-        val l = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                val near = e.values[0] < minOf(sensor?.maximumRange ?: 5f, 4f)
-                val t = System.currentTimeMillis()
-                if (near) nearAt = t
-                else if (nearAt > 0 && t - nearAt < 1500 && t - last > 1200) { last = t; nearAt = 0; nextStep() }
+    // гласови команди: „следваща“, „назад“, „повтори“, „таймер“, „стоп“
+    var hearing by remember { mutableStateOf(false) }
+    val sayStep = { p: Int ->
+        tts.speak(if (p < n) "Стъпка ${p + 1}. " + listOf(r.steps[p].title, r.steps[p].text).filter { it.isNotBlank() }.joinToString(". ") else "Готово. Добър апетит!")
+    }
+    val onCmd by rememberUpdatedState { cmd: Cmd ->
+        val p = pager.currentPage
+        when (cmd) {
+            Cmd.NEXT -> if (p < n) scope.launch { pager.animateScrollToPage(p + 1) }
+            Cmd.PREV -> if (p > 0) scope.launch { pager.animateScrollToPage(p - 1) }
+            Cmd.REPEAT -> sayStep(p)
+            Cmd.STOP -> tts.stop()
+            Cmd.TIMER -> {
+                val sec = if (p < n) Classify.timerSeconds(r.steps[p].title + " " + r.steps[p].text) else null
+                if (sec != null) { startTimer("Стъпка ${p + 1}" + (if (r.steps[p].title.isNotEmpty()) " · ${r.steps[p].title}" else ""), sec); tts.speak("Таймер ${fmtDur(sec).replace("мин", "минути").replace("ч", "часа")}") }
+                else tts.speak("В тази стъпка няма време.")
             }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
         }
-        if (waveOn && sensor != null) sm.registerListener(l, sensor, SensorManager.SENSOR_DELAY_UI)
-        onDispose { sm.unregisterListener(l) }
+        Unit
+    }
+    val voiceCmds = remember { VoiceCommands(ctx, { c2 -> onCmd(c2) }, { hearing = it }) }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) m.updateSettings { it.copy(listen = true) } else m.showToast("Без микрофон гласовите команди не работят")
+    }
+    val listenOn = m.settings.listen
+    DisposableEffect(listenOn) {
+        val granted = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (listenOn && granted) voiceCmds.start()
+        onDispose { voiceCmds.stop() }
+    }
+    // докато гласът говори, не слушаме
+    DisposableEffect(tts) {
+        tts.onSpeaking = { sp -> voiceCmds.pause(sp) }
+        onDispose { tts.onSpeaking = {} }
+    }
+    fun toggleListen() {
+        if (listenOn) { m.updateSettings { it.copy(listen = false) }; return }
+        if (!voiceCmds.available) { m.showToast("На телефона няма разпознаване на говор"); return }
+        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) micPerm.launch(Manifest.permission.RECORD_AUDIO)
+        else { m.updateSettings { it.copy(listen = true) }; m.showToast("Кажи „следваща“, „назад“, „повтори“ или „таймер“") }
     }
 
     // в края: отбелязваме, че е сготвено
@@ -134,9 +154,13 @@ fun CookScreen(m: AppModel, r: Recipe) {
             RoundIconButton(if (voiceOn) Ic.volume else Ic.volumeOff, { m.updateSettings { it.copy(voice = !it.voice) }; if (voiceOn) tts.stop() },
                 if (voiceOn) c.primary else c.surfaceSoft, if (voiceOn) c.onPrimary else c.ink)
             Spacer(Modifier.width(8.dp))
-            RoundIconButton(Ic.hand, { m.updateSettings { it.copy(wave = !it.wave) }; m.showToast(if (!waveOn) "Махни с ръка над телефона за следваща стъпка" else "Махването е изключено") },
-                if (waveOn) c.primary else c.surfaceSoft, if (waveOn) c.onPrimary else c.ink)
+            Box {
+                RoundIconButton(if (listenOn) Ic.mic else Ic.micOff, { toggleListen() },
+                    if (listenOn) c.primary else c.surfaceSoft, if (listenOn) c.onPrimary else c.ink)
+                if (listenOn && hearing) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.success))
+            }
         }
+        if (listenOn) Txt("Слушам: „следваща“ · „назад“ · „повтори“ · „таймер“", T.caption, c.inkMuted, Modifier.fillMaxWidth().padding(top = 6.dp), align = TextAlign.Center)
         // работещи таймери
         if (m.timers.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -241,6 +265,8 @@ fun CookScreen(m: AppModel, r: Recipe) {
 class Speaker(ctx: Context, onReady: (Boolean) -> Unit) {
     private var ready = false
     private lateinit var tts: TextToSpeech
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    var onSpeaking: (Boolean) -> Unit = {}
     init { tts = TextToSpeech(ctx.applicationContext) { st -> onInit(st, onReady) } }
     private fun onInit(st: Int, onReady: (Boolean) -> Unit) {
         if (st == TextToSpeech.SUCCESS) {
@@ -251,6 +277,12 @@ class Speaker(ctx: Context, onReady: (Boolean) -> Unit) {
                 (voices.firstOrNull { it.name.contains("female", true) } ?: voices.firstOrNull { !it.isNetworkConnectionRequired } ?: voices.firstOrNull())?.let { tts.voice = it }
             }
             tts.setSpeechRate(0.95f)
+            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) { main.post { onSpeaking(true) } }
+                override fun onDone(id: String?) { main.post { onSpeaking(false) } }
+                @Deprecated("") override fun onError(id: String?) { main.post { onSpeaking(false) } }
+                override fun onStop(id: String?, interrupted: Boolean) { main.post { onSpeaking(false) } }
+            })
             ready = ok
             onReady(ok)
             pending?.let { if (ok) speak(it) }; pending = null
@@ -258,7 +290,7 @@ class Speaker(ctx: Context, onReady: (Boolean) -> Unit) {
     }
     private var pending: String? = null
     fun speak(t: String) { if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "step") else pending = t }
-    fun stop() { pending = null; runCatching { tts.stop() } }
+    fun stop() { pending = null; runCatching { tts.stop() }; onSpeaking(false) }
     fun shutdown() { runCatching { tts.stop(); tts.shutdown() } }
 }
 

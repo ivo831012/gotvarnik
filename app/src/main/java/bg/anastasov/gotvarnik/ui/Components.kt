@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +81,17 @@ fun Txt(
 }
 
 /** Натискане: свиване до 97% с пружина. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.pressLong(onClick: () -> Unit, onLong: () -> Unit, scaleTo: Float = 0.96f): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val s by animateFloatAsState(if (pressed) scaleTo else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "pressl")
+    return this.scale(s).combinedClickable(src, indication = null, role = Role.Button, onClick = onClick,
+        onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLong() })
+}
+
 @Composable
 fun Modifier.press(onClick: () -> Unit, enabled: Boolean = true, scaleTo: Float = 0.97f): Modifier {
     val src = remember { MutableInteractionSource() }
@@ -212,7 +224,7 @@ fun Tile(icon: ImageVector, bg: Color, fg: Color, size: Dp = 42.dp) {
 
 /** Кратко съобщение долу („Добавено в списъка“). */
 @Composable
-fun Toast(msg: String?, modifier: Modifier = Modifier) {
+fun Toast(msg: String?, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
     val c = LocalColors.current
     AnimatedVisibility(
         msg != null, modifier = modifier,
@@ -226,7 +238,14 @@ fun Toast(msg: String?, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(Modifier.size(22.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Ic.check, c.onPrimary, 14.dp) }
-            Txt(last, T.labelBold, Color.White)
+            Txt(last, T.labelBold, Color.White, Modifier.weight(1f, fill = false), maxLines = 2)
+            var lastAction by remember { mutableStateOf<String?>(null) }
+            if (msg != null) lastAction = action
+            lastAction?.let { a ->
+                Box(Modifier.press(onAction).clip(Pill).background(c.accent).padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Txt(a, T.labelBold, c.onAccent)
+                }
+            }
         }
     }
 }
