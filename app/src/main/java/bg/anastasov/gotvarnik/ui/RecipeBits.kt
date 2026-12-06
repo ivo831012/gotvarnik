@@ -90,6 +90,7 @@ fun RecipeActionsSheet(m: AppModel, r: Recipe?, onDismiss: () -> Unit) {
             SheetOption(Ic.cart, if (m.inShop(x.id)) "Махни от списъка" else "Купи продуктите", "Списъкът за пазаруване") { close(); m.toggleShop(x) }
             SheetOption(Ic.calendar, "В менюто", "Избери ден от седмицата") { days = true }
             if (x.steps.isNotEmpty()) SheetOption(Ic.play, "Готвя", "Стъпка по стъпка") { close(); m.go(Screen.Cook(x.id)) }
+            SheetOption(Ic.pencil, "Редактирай", "Махни излишни редове, поправи текста") { close(); m.go(Screen.Edit(x.id)) }
             if (x.source == "folder") SheetOption(Ic.close, "Скрий", "Остава в папката в Drive; връща се от Настройки", danger = true) { close(); m.remove(x) }
             else SheetOption(Ic.trash, "Изтрий", "Само от Готварник – файлът в Drive остава", danger = true) { close(); m.remove(x) }
         } else {

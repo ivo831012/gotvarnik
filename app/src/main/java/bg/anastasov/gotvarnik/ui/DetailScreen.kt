@@ -161,7 +161,12 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                 ) {
                     Icon(Ic.flame, c.primaryText, 20.dp)
                     Column(Modifier.weight(1f)) {
-                        Txt("≈ ${(nut.kcal / per).roundToInt()} ккал · ${(nut.protein / per).roundToInt()} г белтъчини", T.bodyStrong, c.ink)
+                        fun g(v: Int) = (v / per).roundToInt()
+                        Txt("≈ ${g(nut.kcal)} ккал", T.bodyStrong, c.ink)
+                        Txt(
+                            "Белтъчини ${g(nut.protein)} г · Въглехидрати ${g(nut.carbs)} г (захари ${g(nut.sugar)} г) · Мазнини ${g(nut.fat)} г · Фибри ${g(nut.fiber)} г",
+                            T.caption, c.ink,
+                        )
                         Txt(
                             (if (base != null) "на порция" else "за цялата рецепта") + " · приблизително" +
                                 (if (nut.known < nut.total) ", по ${nut.known} от ${nut.total} продукта" else ""),

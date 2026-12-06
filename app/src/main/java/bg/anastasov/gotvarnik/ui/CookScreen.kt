@@ -91,16 +91,20 @@ fun CookScreen(m: AppModel, r: Recipe) {
 
     // глас
     val tts = rememberTts(ctx) { ok -> if (!ok && m.settings.voice) m.showToast("Няма български глас – Настройки на телефона → Синтезиране на говор") }
+    tts.kalina = { m.settings.let { st -> if (st.kalina && st.azureKey.isNotBlank()) st.azureKey to st.azureRegion else null } }
+    tts.onKalinaError = { m.showToast(it) }
+    fun stepSay(p: Int) = if (p < n) "Стъпка ${p + 1}. " + listOf(r.steps[p].title, r.steps[p].text).filter { it.isNotBlank() }.joinToString(". ") else "Готово. Добър апетит!"
     LaunchedEffect(pager.currentPage, voiceOn) {
         if (!voiceOn) { tts.stop(); return@LaunchedEffect }
         delay(350)
         val p = pager.currentPage
-        val say = if (p < n) "Стъпка ${p + 1}. " + listOf(r.steps[p].title, r.steps[p].text).filter { it.isNotBlank() }.joinToString(". ") else "Готово. Добър апетит!"
-        tts.speak(say)
+        tts.speak(stepSay(p))
+        if (p + 1 <= n) tts.prefetch(stepSay(p + 1))
     }
 
     // гласови команди: „следваща“, „назад“, „повтори“, „таймер“, „стоп“
     var hearing by remember { mutableStateOf(false) }
+    var heard by remember { mutableStateOf("") }
     val sayStep = { p: Int ->
         tts.speak(if (p < n) "Стъпка ${p + 1}. " + listOf(r.steps[p].title, r.steps[p].text).filter { it.isNotBlank() }.joinToString(". ") else "Готово. Добър апетит!")
     }
@@ -119,7 +123,7 @@ fun CookScreen(m: AppModel, r: Recipe) {
         }
         Unit
     }
-    val voiceCmds = remember { VoiceCommands(ctx, { c2 -> onCmd(c2) }, { hearing = it }) }
+    val voiceCmds = remember { VoiceCommands(ctx, { c2 -> onCmd(c2) }, { hearing = it }, { heard = it }) }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) m.updateSettings { it.copy(listen = true) } else m.showToast("Без микрофон гласовите команди не работят")
     }
@@ -160,7 +164,10 @@ fun CookScreen(m: AppModel, r: Recipe) {
                 if (listenOn && hearing) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.success))
             }
         }
-        if (listenOn) Txt("Слушам: „следваща“ · „назад“ · „повтори“ · „таймер“", T.caption, c.inkMuted, Modifier.fillMaxWidth().padding(top = 6.dp), align = TextAlign.Center)
+        if (listenOn) {
+            Txt("Кажи: „следваща“ · „назад“ · „повтори“ · „таймер“", T.caption, c.inkMuted, Modifier.fillMaxWidth().padding(top = 6.dp), align = TextAlign.Center)
+            if (heard.isNotEmpty()) Txt(heard, T.caption, if (hearing) c.success else c.ink, Modifier.fillMaxWidth().padding(top = 2.dp), align = TextAlign.Center, maxLines = 2)
+        }
         // работещи таймери
         if (m.timers.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -262,11 +269,20 @@ fun CookScreen(m: AppModel, r: Recipe) {
 }
 
 /** Android TTS с български глас (женски, ако има избор). */
-class Speaker(ctx: Context, onReady: (Boolean) -> Unit) {
+class Speaker(private val ctx: Context, onReady: (Boolean) -> Unit) {
     private var ready = false
     private lateinit var tts: TextToSpeech
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     var onSpeaking: (Boolean) -> Unit = {}
+    /** Ключ и регион за Калина, или null – тогава чете гласът на телефона. */
+    var kalina: () -> Pair<String, String>? = { null }
+    var onKalinaError: (String) -> Unit = {}
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var player: android.media.MediaPlayer? = null
+    private var gen = 0
+    private var kalinaFailedAt = 0L
+    private var lastError = ""
+
     init { tts = TextToSpeech(ctx.applicationContext) { st -> onInit(st, onReady) } }
     private fun onInit(st: Int, onReady: (Boolean) -> Unit) {
         if (st == TextToSpeech.SUCCESS) {
@@ -284,14 +300,66 @@ class Speaker(ctx: Context, onReady: (Boolean) -> Unit) {
                 override fun onStop(id: String?, interrupted: Boolean) { main.post { onSpeaking(false) } }
             })
             ready = ok
-            onReady(ok)
-            pending?.let { if (ok) speak(it) }; pending = null
-        } else onReady(false)
+            onReady(ok || kalina() != null)
+            pending?.let { if (ok) speakTts(it) }; pending = null
+        } else onReady(kalina() != null)
     }
     private var pending: String? = null
-    fun speak(t: String) { if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "step") else pending = t }
-    fun stop() { pending = null; runCatching { tts.stop() }; onSpeaking(false) }
-    fun shutdown() { runCatching { tts.stop(); tts.shutdown() } }
+
+    fun speak(t: String) {
+        val k = kalina()
+        if (k != null && System.currentTimeMillis() - kalinaFailedAt > 60_000) speakKalina(t, k) else speakTts(t)
+    }
+
+    private fun speakTts(t: String) {
+        stopPlayer()
+        if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "step") else pending = t
+    }
+
+    private fun speakKalina(t: String, k: Pair<String, String>) {
+        val g = ++gen
+        stopPlayer(); runCatching { tts.stop() }
+        io.execute {
+            val r = runCatching { bg.anastasov.gotvarnik.sys.Kalina.file(ctx, k.first, k.second, t) }
+            main.post {
+                if (g != gen) return@post
+                r.onSuccess { play(it, t, g) }.onFailure { e ->
+                    kalinaFailedAt = System.currentTimeMillis()
+                    val msg = if (e is java.io.IOException) "Няма интернет за Калина – чете гласът на телефона" else (e.message ?: "Калина не отговаря")
+                    if (msg != lastError) { lastError = msg; onKalinaError(msg) }
+                    speakTts(t)
+                }
+            }
+        }
+    }
+
+    private fun play(f: java.io.File, t: String, g: Int) {
+        val mp = android.media.MediaPlayer()
+        runCatching {
+            mp.setAudioAttributes(
+                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+            )
+            mp.setDataSource(f.path)
+            mp.setOnCompletionListener { p -> if (player === p) { player = null; p.release() }; if (g == gen) onSpeaking(false) }
+            mp.prepare()
+            player = mp
+            onSpeaking(true)
+            mp.start()
+        }.onFailure { mp.release(); f.delete(); speakTts(t) }
+    }
+
+    /** Изтегля следващата стъпка предварително, за да няма пауза. */
+    fun prefetch(t: String) {
+        val k = kalina() ?: return
+        if (System.currentTimeMillis() - kalinaFailedAt < 60_000) return
+        io.execute { runCatching { bg.anastasov.gotvarnik.sys.Kalina.file(ctx, k.first, k.second, t) } }
+    }
+
+    private fun stopPlayer() { player?.let { runCatching { it.stop() }; it.release() }; player = null }
+
+    fun stop() { gen++; pending = null; stopPlayer(); runCatching { tts.stop() }; onSpeaking(false) }
+    fun shutdown() { gen++; stopPlayer(); io.shutdownNow(); runCatching { tts.stop(); tts.shutdown() } }
 }
 
 @Composable

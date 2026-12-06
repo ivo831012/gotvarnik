@@ -97,6 +97,7 @@ fun App(m: AppModel) {
                     Screen.Onboard -> OnboardingScreen(m, pickFiles)
                     is Screen.Detail -> m.recipe(s.id)?.let { DetailScreen(m, it) } ?: Box(Modifier.fillMaxSize())
                     is Screen.Cook -> m.recipe(s.id)?.let { CookScreen(m, it) } ?: Box(Modifier.fillMaxSize())
+                    is Screen.Edit -> m.recipe(s.id)?.let { EditScreen(m, it) } ?: Box(Modifier.fillMaxSize())
                 }
             }
 

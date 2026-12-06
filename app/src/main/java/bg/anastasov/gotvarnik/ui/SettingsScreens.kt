@@ -192,6 +192,10 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
             }
             Toggle(s.voice)
         }
+        if (s.voice) {
+            Spacer(Modifier.height(12.dp))
+            KalinaCard(m)
+        }
         Spacer(Modifier.height(12.dp))
         val micPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
             if (ok) m.updateSettings { it.copy(listen = true) }
@@ -425,5 +429,56 @@ fun AppMark(size: androidx.compose.ui.unit.Dp) {
             moveTo(46 * u, 10 * u); lineTo(46 * u, 54 * u)
         }
         drawPath(fork, Color(0xFFFFB547), style = st)
+    }
+}
+
+@Composable
+private fun KalinaCard(m: AppModel) {
+    val c = LocalColors.current
+    val s = m.settings
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var key by rememberSaveable { mutableStateOf(s.azureKey) }
+    var region by rememberSaveable { mutableStateOf(s.azureRegion) }
+    var status by rememberSaveable { mutableStateOf("") }
+    var testing by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().card(c).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth().press({ m.updateSettings { it.copy(kalina = !it.kalina) } }, scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Ic.volume, c.primarySoft, c.onPrimarySoft)
+            Column(Modifier.weight(1f)) {
+                Txt("Глас „Калина“", T.bodyStrong, c.ink)
+                Txt("Женски глас · Microsoft Azure, като в „Тиха пауза“. Иска интернет; изречените стъпки се пазят.", T.caption, c.inkMuted)
+            }
+            Toggle(s.kalina)
+        }
+        if (s.kalina) {
+            Spacer(Modifier.height(12.dp))
+            Txt("Ключ от Azure (Speech)", T.label, c.inkMuted)
+            Box(Modifier.padding(top = 6.dp).fillMaxWidth().clip(R18).background(c.surfaceSoft).padding(14.dp)) {
+                if (key.isEmpty()) Txt("Постави ключа тук", T.body, c.inkMuted)
+                BasicTextField(
+                    key, { key = it.trim(); m.updateSettings { st -> st.copy(azureKey = key) } }, singleLine = true,
+                    textStyle = T.body.copy(color = c.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Txt("Регион", T.label, c.inkMuted)
+            Box(Modifier.padding(top = 6.dp).fillMaxWidth().clip(R18).background(c.surfaceSoft).padding(14.dp)) {
+                BasicTextField(
+                    region, { region = it.trim().lowercase(); m.updateSettings { st -> st.copy(azureRegion = region) } }, singleLine = true,
+                    textStyle = T.body.copy(color = c.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            PillButton(if (testing) "Свързвам се…" else "Чуй Калина", {
+                if (key.isBlank()) { status = "Първо постави ключа"; return@PillButton }
+                testing = true; status = ""
+                bg.anastasov.gotvarnik.sys.Kalina.test(ctx, key, region) { err -> testing = false; status = err ?: "Работи ✓" }
+            }, Modifier.fillMaxWidth(), BtnKind.Soft, icon = Ic.play, enabled = !testing, compact = true)
+            if (status.isNotEmpty()) Txt(status, T.caption, if (status.endsWith("✓")) c.success else c.danger, Modifier.padding(top = 8.dp))
+            if (key.isBlank()) Txt("Без ключ чете гласът на телефона. Ключът е същият като за „Тиха пауза“ (Azure → Speech service → Keys and Endpoint).", T.caption, c.inkMuted, Modifier.padding(top = 8.dp))
+        }
     }
 }

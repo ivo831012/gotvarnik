@@ -24,6 +24,10 @@ data class Settings(
     val listen: Boolean = false,
     /** Режим „Пазарувам“: екранът не заспива в списъка */
     val shopAwake: Boolean = false,
+    /** Глас „Калина“ (Azure) вместо гласа на телефона */
+    val kalina: Boolean = true,
+    val azureKey: String = "",
+    val azureRegion: String = "westeurope",
 )
 
 data class ShopState(
@@ -83,6 +87,7 @@ class Store(context: Context) {
                 keepScreenOn = s.optBoolean("keepScreenOn", true), onboarded = s.optBoolean("onboarded", false),
                 voice = s.optBoolean("voice", false), wave = false,
                 listen = s.optBoolean("listen", false), shopAwake = s.optBoolean("shopAwake", false),
+                kalina = s.optBoolean("kalina", true), azureKey = s.optString("azureKey"), azureRegion = s.optString("azureRegion", "westeurope"),
             )
             val sh = o.optJSONObject("shop") ?: JSONObject()
             val sel = sh.optJSONObject("selection") ?: JSONObject()
@@ -111,6 +116,7 @@ class Store(context: Context) {
                     put("folderLink", st.folderLink); put("folderId", st.folderId); put("folderName", st.folderName)
                     put("lastSync", st.lastSync); put("themeMode", st.themeMode); put("palette", st.palette)
                     put("keepScreenOn", st.keepScreenOn); put("onboarded", st.onboarded); put("voice", st.voice); put("listen", st.listen); put("shopAwake", st.shopAwake)
+                    put("kalina", st.kalina); put("azureKey", st.azureKey); put("azureRegion", st.azureRegion)
                 })
                 put("shop", JSONObject().apply {
                     put("selection", JSONObject().apply { d.shop.selection.forEach { (k, v) -> put(k, v) } })

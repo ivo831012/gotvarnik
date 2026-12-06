@@ -96,6 +96,24 @@ object RecipeParser {
         )
     }
 
+    /** Текст за ръчна редакция – после се чете обратно с parse(). */
+    fun editText(r: Recipe): String = buildString {
+        appendLine("# " + r.title)
+        r.meta.forEach { appendLine("${it.key}: ${it.value}") }
+        r.intro.forEach { appendLine(it) }
+        appendLine(); appendLine("## Продукти")
+        r.ingredients.forEach {
+            if (it.isGroup) appendLine("## " + it.name)
+            else appendLine("- " + it.name + if (it.qty.isNotEmpty()) " – ${it.qty}" else "")
+        }
+        appendLine(); appendLine("## Приготвяне")
+        r.steps.forEachIndexed { i, st -> appendLine("${i + 1}. " + (if (st.title.isNotEmpty()) st.title + ": " else "") + st.text) }
+        if (r.notes.isNotEmpty()) {
+            appendLine(); appendLine("## Бележки")
+            r.notes.forEach { appendLine(it) }
+        }
+    }
+
     /** Маха Markdown: удебеляване, курсив, екраниране, връзки. */
     fun cleanInline(s: String): String {
         var t = s

@@ -32,17 +32,62 @@ object WebRecipe {
 
     fun parse(html: String, url: String, id: String, now: Long): Recipe {
         fromJsonLd(html, url, id, now)?.let { return it }
-        val text = htmlToText(html)
         val title = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)
             ?.groupValues?.get(1)?.let { decode(it) }?.substringBefore(" | ")?.substringBefore(" - ")?.trim() ?: ""
         val h1 = Regex("""<h1[^>]*>(.*?)</h1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)
             ?.groupValues?.get(1)?.let { decode(it.replace(Regex("<[^>]+>"), "")).trim() }?.takeIf { it.isNotEmpty() }
-        val r = RecipeParser.parse(text, h1 ?: title, "manual", url, id, now)
+        fromMicrodata(html, h1 ?: title, url, id, now)?.let { return it }
+        val full = htmlToText(html, marks = true)
+        var r = RecipeParser.parse(recipePart(full), h1 ?: title, "manual", url, id, now)
+        if (r.ingredients.size < 2 || r.steps.isEmpty()) r = RecipeParser.parse(recipePart(full, useMarks = false), h1 ?: title, "manual", url, id, now)
         if (r.ingredients.isEmpty() && r.steps.isEmpty()) throw ImportException("Не открих рецепта на тази страница.")
         return r.copy(
             title = h1 ?: r.title,
+            intro = emptyList(),
             ingredients = r.ingredients.map { if (!it.isGroup && it.qty.isEmpty()) splitIngredient(it.name) else it },
+            notes = r.notes.take(6),
+            meta = r.meta.filter { it.key.length <= 20 && it.value.length <= 40 }.take(6),
         )
+    }
+
+    // ---------- Microdata (itemprop) ----------
+    private fun fromMicrodata(html: String, title: String, url: String, id: String, now: Long): Recipe? {
+        fun items(prop: String) = Regex("""<(\w+)[^>]*itemprop=["'](?:$prop)["'][^>]*>(.*?)</\1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .findAll(html).map { it.groupValues[2] }.toList()
+        val ings = items("recipeIngredient|ingredients").map { decode(it.replace(Regex("<[^>]+>"), " ")).replace(Regex("""\s+"""), " ").trim() }.filter { it.isNotEmpty() }
+        if (ings.size < 2) return null
+        val steps = items("recipeInstructions").flatMap { htmlToText(it).lines() }
+            .map { it.removePrefix("* ").trim() }.filter { it.length > 2 }
+            .map { Step("", it.replace(Regex("""^\d{1,2}[.)]\s*"""), "")) }
+        return Recipe(
+            id = id, title = title.ifBlank { "Рецепта" }, meta = listOf(Meta("Източник", hostOf(url))), intro = emptyList(),
+            ingredients = ings.map { splitIngredient(it) }, steps = steps, notes = emptyList(),
+            source = "manual", sourceId = url, addedAt = now,
+        )
+    }
+
+    private fun hostOf(url: String) = url.substringAfter("://").substringBefore('/').removePrefix("www.")
+
+    private const val STOP = "@@КРАЙ@@"
+
+    /** Заглавия, след които на сайтовете идват коментари, реклами и други рецепти. */
+    private val stopRx = Regex(
+        """^(коментар|добави коментар|напиши коментар|остави коментар|мнения|отзиви|подобни рецепти|още рецепти|още от|свързани|вижте още|виж още|прочетете още|може да харесате|може да ви хареса|последни рецепти|популярни|най-четени|сподели|споделете|оцен|абонирай|етикети|тагове|категории|comments?|leave a (reply|comment)|related|you may also like|more recipes|share this|reviews?)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ingHeadRx = Regex("""^(необходими продукти|продукти|съставки|необходимо|ще ви трябва|ingredients)(?![\p{L}])""", RegexOption.IGNORE_CASE)
+
+    /** Оставя само частта от „Продукти“ до първия коментар / „Подобни рецепти“. */
+    fun recipePart(text: String, useMarks: Boolean = true): String {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { val b = it.removePrefix("* ").trim().trimEnd(':'); b.length <= 40 && ingHeadRx.containsMatchIn(b) }
+        val from = if (start >= 0) start else 0
+        var end = lines.size
+        for (i in from + 1 until lines.size) {
+            val l = lines[i].removePrefix("* ").trim()
+            if ((useMarks && l == STOP) || (l.length <= 40 && stopRx.containsMatchIn(l))) { end = i; break }
+        }
+        return lines.subList(from, end).filter { it != STOP }.joinToString("\n")
     }
 
     // ---------- JSON-LD ----------
@@ -139,14 +184,19 @@ object WebRecipe {
     }
 
     // ---------- HTML → текст ----------
-    fun htmlToText(html: String): String {
+    fun htmlToText(html: String, marks: Boolean = false): String {
         var s = html
-        s = s.replace(Regex("""<(script|style|noscript|svg|nav|footer|header|aside|form)[^>]*>.*?</\1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+        s = s.replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL), " ")
+        s = s.replace(Regex("""<(script|style|noscript|svg|nav|footer|header|aside|form|iframe|button|select)[^>]*>.*?</\1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+        if (marks) s = s.replace(
+            Regex("""<\w+[^>]*\b(?:id|class)=["'][^"']*(?:comment|disqus|respond|related|similar|newsletter|subscribe)[^"']*["'][^>]*>""", RegexOption.IGNORE_CASE),
+            "\n$STOP\n",
+        )
         s = s.replace(Regex("""<li[^>]*>""", RegexOption.IGNORE_CASE), "\n* ")
-        s = s.replace(Regex("""<(br|/p|/div|/h\d|h\d[^>]*|/li|/tr)\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+        s = s.replace(Regex("""<(br|/p|/div|/h\d|h\d[^>]*|/li|/tr|/section|/article)\s*/?>""", RegexOption.IGNORE_CASE), "\n")
         s = s.replace(Regex("""<[^>]+>"""), " ")
         s = decode(s)
-        return s.lines().map { it.replace(Regex("""[ \t ]+"""), " ").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        return s.lines().map { it.replace(Regex("""[ \t\u00a0]+"""), " ").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     fun decode(s: String): String = s

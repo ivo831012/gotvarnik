@@ -124,6 +124,7 @@ def run(prefix, full=True):
     back(); time.sleep(1)
     if full:
         pick_image(PHOTO); shot(f"{prefix}04-ot-snimka")
+        tap_text("Запази"); time.sleep(1); shot(f"{prefix}04b-zapazena")
         back(); time.sleep(1)
     shot(f"{prefix}05-nachalo")
     sh("input", "swipe", "500", "1900", "500", "1100", "400"); shot(f"{prefix}05b-skrol")
@@ -142,6 +143,8 @@ def run(prefix, full=True):
         sh("input", "swipe", "500", "1800", "500", "600"); shot(f"{prefix}12-nastroiki")
         back(); time.sleep(1)
         share_text(WEB); time.sleep(6); shot(f"{prefix}13-ot-link")
+        tap_text("Запази"); time.sleep(1)
+        sh("input", "swipe", "500", "1700", "500", "900"); shot(f"{prefix}13b-hranitelni")
         back()
 
 PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recepta.jpg")

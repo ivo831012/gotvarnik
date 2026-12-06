@@ -46,6 +46,7 @@ sealed interface Screen {
     data object Hidden : Screen
     data class Detail(val id: String) : Screen
     data class Cook(val id: String) : Screen
+    data class Edit(val id: String) : Screen
     data object Onboard : Screen
 }
 
@@ -466,7 +467,8 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             upsert(listOf(r))
             settings = settings.copy(onboarded = true)
             persist()
-            afterImport(listOf(r), 0)
+            afterImport(listOf(r), 0, edit = web != null)
+            if (web != null) showToast("Провери рецептата и махни излишното")
         }
     }
 
@@ -483,9 +485,20 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             upsert(listOf(r))
             settings = settings.copy(onboarded = true)
             persist()
-            afterImport(listOf(r), 0)
+            afterImport(listOf(r), 0, edit = true)
             showToast("Провери текста – снимките понякога се четат с грешки")
         }
+    }
+
+    /** Запис от екрана за редакция. */
+    fun saveEdit(id: String, text: String) {
+        val old = recipe(id) ?: return
+        val p = RecipeParser.parse(text, old.title, old.source, old.sourceId, id, old.addedAt)
+        if (p.ingredients.isEmpty() && p.steps.isEmpty()) { showToast("Няма продукти и стъпки – провери текста"); return }
+        recipes = recipes.map {
+            if (it.id == id) old.copy(title = p.title, meta = p.meta, intro = p.intro, ingredients = p.ingredients, steps = p.steps, notes = p.notes) else it
+        }
+        persist(); back(); showToast("Запазено")
     }
 
     fun renameRecipe(id: String, title: String) {
@@ -493,12 +506,12 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         recipes = recipes.map { if (it.id == id) it.copy(title = t) else it }; persist()
     }
 
-    private fun afterImport(list: List<Recipe>, failed: Int) {
+    private fun afterImport(list: List<Recipe>, failed: Int, edit: Boolean = false) {
         if (screen == Screen.Onboard) { direction = 1; stack.clear(); stack.add(Screen.Home) }
         if (list.size == 1 && failed == 0) {
             val id = recipes.firstOrNull { it.title == list[0].title && (it.sourceId == list[0].sourceId) }?.id
             showToast("Добавена: ${list[0].title}")
-            if (id != null) go(Screen.Detail(id))
+            if (id != null) { go(Screen.Detail(id)); if (edit) go(Screen.Edit(id)) }
         } else showToast("Добавени ${list.size}" + if (failed > 0) ", неуспешни $failed" else "")
     }
 }
