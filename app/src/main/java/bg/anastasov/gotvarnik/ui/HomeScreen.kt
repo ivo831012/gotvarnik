@@ -149,10 +149,12 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
             }
         }
 
+        // място за плаващата карта
+        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(46.dp)) }
+
         // филтри
         if (m.shown.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(
-                Modifier.padding(top = 58.dp), contentPadding = PaddingValues(horizontal = 16.dp),
+            LazyRow( contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item { Chip("Всички", filter == "all") { filter = "all" } }
@@ -198,7 +200,7 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
                     q.isNotEmpty() || filter != "all" -> "Намерени · ${list.size}"
                     else -> "Рецепти · ${m.shown.size}"
                 },
-                Modifier.padding(start = 20.dp, end = 16.dp, top = if (m.shown.size > 1) 4.dp else 62.dp),
+                Modifier.padding(start = 20.dp, end = 16.dp, top = 4.dp),
             ) { PillButton("Добави", onAdd, kind = BtnKind.Soft, icon = Ic.plus, compact = true) }
         }
         if (m.shown.isEmpty()) {

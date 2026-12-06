@@ -72,17 +72,25 @@ def long_press_text(txt):
     sh("input", "swipe", str(x), str(y), str(x), str(y), "900"); time.sleep(1.5)
     return True
 
-def share_image(path):
+def pick_image(path):
+    """Снимката в галерията, после „Добави“ → „Рецепта от снимка“ → избор в системния прозорец."""
     subprocess.run(["adb", "push", path, "/sdcard/Pictures/recepta.jpg"], capture_output=True)
     sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Pictures/recepta.jpg")
     time.sleep(3)
-    out = sh("content", "query", "--uri", "content://media/external/images/media", "--projection", "_id:_display_name")
-    ids = re.findall(r"_id=(\d+), _display_name=recepta", out)
-    if not ids:
-        print("НЯМА СНИМКА В ГАЛЕРИЯТА", out[:300], flush=True); return
-    uri = "content://media/external/images/media/" + ids[-1]
-    subprocess.run(["adb", "shell", f"am start -a android.intent.action.SEND -t image/jpeg -n {PKG}/.MainActivity --eu android.intent.extra.STREAM {uri} --grant-read-uri-permission"])
-    time.sleep(25)
+    tap_text("Добави"); tap_text("Рецепта от снимка"); time.sleep(4)
+    shot("picker")
+    for _ in range(4):
+        sh("uiautomator", "dump", "/sdcard/u.xml")
+        xml = sh("cat", "/sdcard/u.xml")
+        for m in re.finditer(r'<node [^>]*>', xml):
+            n = m.group(0)
+            t = re.search(r'text="([^"]*)"', n).group(1); d = re.search(r'content-desc="([^"]*)"', n).group(1)
+            if "recepta" in t or "recepta" in d or re.search(r"Photo taken|Photo|Снимка", d):
+                b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+                x1, y1, x2, y2 = map(int, b.groups())
+                tap_xy((x1 + x2) // 2, (y1 + y2) // 2); time.sleep(30); return
+        time.sleep(2)
+    print("НЕ НАМЕРИХ СНИМКАТА В ИЗБОРА", flush=True)
 
 def run(prefix, full=True):
     sh("pm", "clear", PKG)
@@ -103,12 +111,14 @@ def run(prefix, full=True):
     if b: tap_xy((b[0] + b[2]) // 2 + 60, b[3] + 70)
     back()
     share_text(KARFIOL); back(); time.sleep(1)
-    share_image(PHOTO); shot(f"{prefix}04-ot-snimka")
-    back(); back(); time.sleep(1)
+    back(); time.sleep(1)
+    if full:
+        pick_image(PHOTO); shot(f"{prefix}04-ot-snimka")
+        back(); time.sleep(1)
     shot(f"{prefix}05-nachalo")
     long_press_text("Печен карфиол с яйце и подправки"); shot(f"{prefix}06-zadrazh")
-    tap_text("Изтрий"); time.sleep(0.5); shot(f"{prefix}07-otmeni")
-    tap_text("Отмени"); time.sleep(1)
+    tap_text("Изтрий"); time.sleep(0.3); shot(f"{prefix}07-otmeni")
+    tap_text("Отмени"); time.sleep(1); shot(f"{prefix}07b-varnata")
     tap_text("Какво да сготвя?"); tap_text("Яйца"); tap_text("Сирене"); tap_text("Сирене"); tap_text("Кисело мляко")
     shot(f"{prefix}08-izticha")
     back()

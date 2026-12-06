@@ -123,7 +123,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     fun showToast(msg: String, action: Pair<String, () -> Unit>? = null) {
         toastJob?.cancel()
         toast = msg; toastAction = action
-        toastJob = scope.launch { delay(if (action != null) 4500 else 2200); toast = null; toastAction = null }
+        toastJob = scope.launch { delay(if (action != null) 6000 else 2200); toast = null; toastAction = null }
     }
 
     fun runToastAction() {
@@ -339,6 +339,8 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             withContext(Dispatchers.IO) { block() }
         } catch (e: ImportException) {
             error = e.message; null
+        } catch (e: SecurityException) {
+            error = "Нямам достъп до файла. Опитай пак през „Добави“."; null
         } catch (e: Exception) {
             error = "Нещо се обърка: " + (e.message ?: e.javaClass.simpleName); null
         } finally {
