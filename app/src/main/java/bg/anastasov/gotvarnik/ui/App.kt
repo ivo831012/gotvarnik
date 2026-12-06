@@ -186,7 +186,7 @@ private fun Drawer(m: AppModel, onAdd: () -> Unit) {
             val left = m.shop.selection.size + m.shop.extra.size
             val planned = (0..6).sumOf { d -> m.menu[dayKey(d)].orEmpty().size }
             DrawerItem(Ic.grid, "Рецепти", null, m.screen == Screen.Home) { m.open(Screen.Home) }
-            DrawerItem(Ic.basket, "Какво да сготвя?", if (m.soon.isNotEmpty()) "${m.soon.size} изтича" else null, m.screen == Screen.Pantry) { m.open(Screen.Pantry) }
+            DrawerItem(Ic.basket, "Какво да сготвя?", if (m.soon.isNotEmpty()) "${m.soon.size}" else null, m.screen == Screen.Pantry) { m.open(Screen.Pantry) }
             DrawerItem(Ic.cart, "Пазаруване", if (left > 0) "$left" else null, m.screen == Screen.Shop) { m.open(Screen.Shop) }
             DrawerItem(Ic.calendar, "Меню за седмицата", if (planned > 0) "$planned" else null, m.screen == Screen.Menu) { m.open(Screen.Menu) }
             DrawerItem(Ic.users, "Гости", null, m.screen == Screen.Guests) { m.open(Screen.Guests) }
