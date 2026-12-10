@@ -129,15 +129,18 @@ private fun Field(
 ) {
     val c = LocalColors.current
     val style = if (big) T.title else T.body
-    Box(modifier.clip(R18).background(c.surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
-        if (v.isEmpty()) Txt(hint, style, c.inkMuted, maxLines = 1)
-        BasicTextField(
-            v, on, singleLine = !multi, textStyle = style.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
-            keyboardOptions = KeyboardOptions(
-                capitalization = if (number) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
-                keyboardType = if (number) KeyboardType.Number else KeyboardType.Text,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    BasicTextField(
+        v, on, singleLine = !multi, textStyle = style.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
+        keyboardOptions = KeyboardOptions(
+            capitalization = if (number) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
+            keyboardType = if (number) KeyboardType.Number else KeyboardType.Text,
+        ),
+        modifier = modifier,
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().clip(R18).background(c.surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                if (v.isEmpty()) Txt(hint, style, c.inkMuted, maxLines = 1)
+                inner()
+            }
+        },
+    )
 }
