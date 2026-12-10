@@ -427,6 +427,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     /** Файлове, избрани от телефона или споделени към приложението. */
     fun importUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        var rough = false
         scope.launch {
             val res = work("Добавям…") {
                 val now = System.currentTimeMillis()
@@ -436,6 +437,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
                     try {
                         val name = Importer.displayName(ctx, u)
                         val text = Importer.textFromUri(ctx, u)
+                        if (!text.startsWith("# ")) rough = true
                         RecipeParser.parse(text, name, "manual", "", newId(), now)
                     } catch (_: Exception) { failed++; null }
                 }
@@ -446,7 +448,8 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             upsert(list)
             settings = settings.copy(onboarded = true)
             persist()
-            afterImport(list, failed)
+            afterImport(list, failed, edit = rough && list.size == 1)
+            if (rough && list.size == 1) showToast("Провери името и текста")
         }
     }
 

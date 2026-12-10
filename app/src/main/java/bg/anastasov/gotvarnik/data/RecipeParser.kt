@@ -14,7 +14,20 @@ object RecipeParser {
     private val noteWords = listOf("бележк", "съвет", "сервиран", "забележк", "съхранение", "вариации")
 
     private val bulletRx = Regex("""^(?:[-*•●▪◦·–—+]|\d{1,2}[.)]|\(\d{1,2}\))\s*""")
-    private val numRx = Regex("""^(?:\d{1,2}[.)]|\(\d{1,2}\))\s*""")
+    private val numRx = Regex("""^(?:\d{1,2}\s+)?(?:\d{1,2}[.)]|\(\d{1,2}\))\s*""")
+    /** Служебни редове от PDF/картинка на Готварник. */
+    private val junkRx = Regex("""^(готварник\s*·\s*рецепта|— изпратено от готварник|изпратено от готварник|докосни продукт.*)$""", RegexOption.IGNORE_CASE)
+    private val connectRx = Regex("""(,|\(|\s(и|или|с|със|на|в|във|за|от|по|до|като|но|а|че)|[-–])$""", RegexOption.IGNORE_CASE)
+
+    /** Редът продължава предишния (пренесен при снимка или PDF). */
+    private fun continues(prev: String, line: String): Boolean {
+        if (line.isEmpty()) return false
+        val first = line.first()
+        val open = prev.count { it == '(' } > prev.count { it == ')' }
+        val p = prev.trimEnd()
+        val wrapped = p.length >= 28 && first.isLowerCase() && !line.any { it.isDigit() } && !p.endsWith('.') && !p.endsWith(':') && !p.endsWith(';')
+        return open || connectRx.containsMatchIn(p) || wrapped
+    }
 
     fun parse(raw: String, fallbackTitle: String, source: String, sourceId: String, id: String, addedAt: Long): Recipe {
         val lines = raw.replace("\r", "").replace(' ', ' ').replace("﻿", "")
@@ -39,6 +52,7 @@ object RecipeParser {
             if (isHeading) l = l.trimStart('#').trim()
             if (l.isEmpty()) continue
             if (Regex("""^[-_=*]{3,}$""").matches(l)) continue
+            if (junkRx.matches(l)) continue
 
             val bare = l.replace(bulletRx, "").trim().trimEnd(':').trim()
             val low = bare.lowercase()
@@ -63,12 +77,22 @@ object RecipeParser {
                     if (kv != null && kv.first.length <= 32) meta += Meta(kv.first, kv.second) else intro += bare
                 }
                 Sec.ING -> {
-                    val groupLine = isHeading || (l.endsWith(":") && l.count { it == ':' } == 1 && bare.length <= 40)
-                    ingredients += if (groupLine) Ingredient(bare, "", isGroup = true) else ingredientOf(bare)
+                    val upper = bare.any { it.isLetter() } && bare.filter { it.isLetter() }.all { it.isUpperCase() } && bare.length >= 4
+                    val groupLine = isHeading || (l.endsWith(":") && l.count { it == ':' } == 1 && bare.length <= 40) ||
+                        (bare.length <= 30 && !bare.any { it.isDigit() } && (upper || Regex("""^за\s+\S+$""", RegexOption.IGNORE_CASE).matches(bare)))
+                    val last = ingredients.lastOrNull()
+                    val bulleted = bulletRx.containsMatchIn(l.take(3))
+                    if (!groupLine && !bulleted && last != null && !last.isGroup && continues(last.name + (if (last.qty.isNotEmpty()) " " + last.qty else ""), bare) &&
+                        !Regex("""^\d""").containsMatchIn(bare)) {
+                        ingredients[ingredients.size - 1] = last.copy(name = last.name + " " + bare)
+                    } else {
+                        ingredients += if (groupLine) Ingredient(bare.lowercase().replaceFirstChar { it.uppercase() }, "", isGroup = true) else ingredientOf(bare)
+                    }
                 }
                 Sec.STEPS -> {
+                    val text = l.replace(numRx, "").replace(bulletRx, "").trim()
                     if (isHeading) stepRaw += true to bare
-                    else stepRaw += numRx.containsMatchIn(l) to bare
+                    else stepRaw += numRx.containsMatchIn(l) to text
                 }
                 Sec.NOTES -> notes += bare
             }
@@ -78,7 +102,8 @@ object RecipeParser {
         val anyNumbered = stepRaw.any { it.first }
         val merged = mutableListOf<String>()
         for ((numbered, text) in stepRaw) {
-            if (anyNumbered && !numbered && merged.isNotEmpty()) merged[merged.size - 1] = merged.last() + " " + text
+            val glue = merged.isNotEmpty() && !numbered && (anyNumbered || continues(merged.last(), text))
+            if (glue) merged[merged.size - 1] = merged.last() + " " + text
             else merged += text
         }
         merged.forEach { steps += stepOf(it) }
@@ -91,7 +116,9 @@ object RecipeParser {
         return Recipe(
             id = id,
             title = title.ifBlank { fallbackTitle }.ifBlank { "Рецепта" },
-            meta = meta, intro = intro, ingredients = ingredients, steps = steps, notes = notes,
+            meta = meta, intro = intro,
+            ingredients = ingredients.map { if (!it.isGroup && it.qty.isEmpty()) WebRecipe.splitIngredient(it.name) else it },
+            steps = steps, notes = notes,
             source = source, sourceId = sourceId, addedAt = addedAt,
         )
     }
@@ -144,7 +171,8 @@ object RecipeParser {
         return Ingredient(s, "")
     }
 
-    private fun stepOf(s: String): Step {
+    private fun stepOf(s0: String): Step {
+        val s = s0.replace(numRx, "").trim()
         val i = s.indexOf(':')
         if (i in 2..60 && i < s.length - 1) {
             val head = s.substring(0, i).trim()

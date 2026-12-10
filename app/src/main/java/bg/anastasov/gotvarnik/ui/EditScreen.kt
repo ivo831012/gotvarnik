@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,11 +30,25 @@ import bg.anastasov.gotvarnik.data.RecipeParser
 @Composable
 fun EditScreen(m: AppModel, r: Recipe) {
     val c = LocalColors.current
-    var text by rememberSaveable(r.id) { mutableStateOfText(RecipeParser.editText(r)) }
+    var title by rememberSaveable(r.id) { mutableStateOfText(r.title) }
+    var text by rememberSaveable(r.id) { mutableStateOfText(RecipeParser.editText(r).substringAfter('\n').trimStart('\n')) }
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         SubHeader(m, "Редактирай", if (r.source == "folder") "Промените важат до следващото обновяване от папката" else "Изтрий излишните редове и поправи грешките")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Txt("Редовете с „- “ са продукти (име – количество), номерираните са стъпки. Заглавието е на първия ред след „# “.", T.caption, c.inkMuted)
+            Txt("Име на рецептата", T.heading, c.ink, Modifier.padding(bottom = 8.dp))
+            BasicTextField(
+                title, { title = it.replace("\n", " ") }, singleLine = true,
+                textStyle = T.title.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().clip(R18).background(c.surface).padding(14.dp)) {
+                        if (title.isEmpty()) Txt("напр. Мусака на баба", T.title, c.inkMuted)
+                        inner()
+                    }
+                },
+            )
+            Spacer(Modifier.height(16.dp))
+            Txt("Редовете с „- “ са продукти (име – количество), номерираните са стъпки, „## “ отделя група.", T.caption, c.inkMuted)
             BasicTextField(
                 text, { text = it },
                 textStyle = T.body.copy(color = c.ink), cursorBrush = SolidColor(c.primary),
@@ -41,7 +57,7 @@ fun EditScreen(m: AppModel, r: Recipe) {
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PillButton("Отказ", { m.back() }, Modifier.weight(1f), BtnKind.Ghost)
-            PillButton("Запази", { m.saveEdit(r.id, text) }, Modifier.weight(1f), icon = Ic.check)
+            PillButton("Запази", { m.saveEdit(r.id, "# " + title.trim().ifEmpty { r.title } + "\n" + text) }, Modifier.weight(1f), icon = Ic.check)
         }
     }
 }

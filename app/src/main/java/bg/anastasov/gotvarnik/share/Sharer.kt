@@ -258,6 +258,7 @@ object Sharer {
         val f = File(shareDir(ctx), safeName(r.title) + ".pdf")
         f.outputStream().use { doc.writeTo(it) }
         doc.close()
+        runCatching { bg.anastasov.gotvarnik.data.Importer.embedInPdf(ctx, f, bg.anastasov.gotvarnik.data.RecipeParser.editText(r)) }
         shareFile(ctx, f, "application/pdf", r.title)
     }
 

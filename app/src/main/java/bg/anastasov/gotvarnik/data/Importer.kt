@@ -71,9 +71,25 @@ object Importer {
         return s
     }
 
+    const val RECIPE_KEY = "GotvarnikRecipe"
+
+    /** Записва рецептата като текст в свойствата на PDF файла – друг Готварник я чете без грешки. */
+    fun embedInPdf(ctx: Context, f: java.io.File, text: String) {
+        PDFBoxResourceLoader.init(ctx.applicationContext)
+        val tmp = java.io.File(f.path + ".tmp")
+        PDDocument.load(f).use { doc ->
+            doc.documentInformation.setCustomMetadataValue(RECIPE_KEY, text)
+            doc.save(tmp)
+        }
+        tmp.renameTo(f)
+    }
+
     private fun pdfText(ctx: Context, bytes: ByteArray): String {
         PDFBoxResourceLoader.init(ctx.applicationContext)
         PDDocument.load(bytes).use { doc ->
+            // PDF от Готварник: точната рецепта е скрита в свойствата на файла
+            runCatching { doc.documentInformation.getCustomMetadataValue(RECIPE_KEY) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { return it }
             val st = PDFTextStripper()
             st.sortByPosition = true
             return st.getText(doc)
