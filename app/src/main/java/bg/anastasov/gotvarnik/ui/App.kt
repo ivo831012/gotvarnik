@@ -67,8 +67,19 @@ fun App(m: AppModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> m.importUris(uris) }
     val pickFiles = { addSheet = false; picker.launch(arrayOf("*/*")) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val ocrCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) m.importPhoto(bg.anastasov.gotvarnik.sys.Photos.cameraUri(ctx)) }
-    val ocrGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> u?.let { m.importPhoto(it) } }
+    var pageUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val ocrCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) pageUri?.let { m.addPage(it) } }
+    val ocrGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { us -> m.importPhotos(us) }
+    val shootPage = {
+        runCatching {
+            val n = m.pages.size
+            if (n == 0) bg.anastasov.gotvarnik.sys.Photos.clearPages(ctx)
+            val u = bg.anastasov.gotvarnik.sys.Photos.pageUri(ctx, n)
+            pageUri = u
+            ocrCamera.launch(u)
+        }.onFailure { m.error = "Камерата не се отвори." }
+        Unit
+    }
 
     GotvarnikTheme(colors) {
         val c = LocalColors.current
@@ -105,6 +116,16 @@ fun App(m: AppModel) {
             // странично меню
             Drawer(m) { addSheet = true }
 
+            // рецепта на няколко снимки
+            BottomSheet(m.pages.isNotEmpty(), { }) {
+                val n = m.pages.size
+                Txt(if (n == 1) "1 снимана страница" else "$n снимани страници", T.title, LocalColors.current.ink, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                Txt("Ако рецептата продължава, снимай следващата страница.", T.caption, LocalColors.current.inkMuted, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
+                SheetOption(Ic.camera, "Снимай още страница", "Страница ${n + 1}") { shootPage() }
+                SheetOption(Ic.check, "Готово – разпознай", if (n == 1) "Само тази снимка" else "Всички $n страници в една рецепта") { m.finishPages() }
+                SheetOption(Ic.close, "Откажи", "Снимките се изтриват", danger = true) { m.cancelPages() }
+            }
+
             BottomSheet(addSheet, { addSheet = false }) {
                 androidx.compose.foundation.layout.Column(Modifier.padding(start = 4.dp, top = 4.dp)) {
                     Txt("Добави рецепта", T.title, c.ink)
@@ -117,12 +138,10 @@ fun App(m: AppModel) {
                     SheetOption(Ic.folder, "Свържи папка от Drive", "Рецептите ще идват сами") { addSheet = false; m.open(Screen.Prefs) }
                 }
                 SheetOption(Ic.pencil, "Напиши рецепта", "Име, продукти и стъпки – на ръка") { addSheet = false; m.go(Screen.Write()) }
-                SheetOption(Ic.camera, "Снимай рецепта", "От книга или тефтер – текстът се разпознава") {
-                    addSheet = false
-                    runCatching { bg.anastasov.gotvarnik.sys.Photos.cameraFile(ctx).delete(); ocrCamera.launch(bg.anastasov.gotvarnik.sys.Photos.cameraUri(ctx)) }
-                        .onFailure { m.error = "Камерата не се отвори." }
+                SheetOption(Ic.camera, "Снимай рецепта", "От книга или тефтер – може на няколко страници") {
+                    addSheet = false; m.cancelPages(); shootPage()
                 }
-                SheetOption(Ic.image, "Рецепта от снимка", "Вече снимана – от галерията") { addSheet = false; ocrGallery.launch("image/*") }
+                SheetOption(Ic.image, "Рецепта от снимки", "От галерията – маркирай една или няколко страници") { addSheet = false; ocrGallery.launch("image/*") }
                 SheetOption(Ic.clipboard, "Постави от клипборда", "Текст, линк към сайт с рецепта или Google Doc") {
                     addSheet = false
                     val t = clip.getText()?.text

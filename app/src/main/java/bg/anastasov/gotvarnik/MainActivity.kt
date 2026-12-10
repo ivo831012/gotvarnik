@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val list: List<Uri> = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: arrayListOf()
-                model.importUris(list)
+                if ((i.type ?: "").startsWith("image/")) model.importPhotos(list) else model.importUris(list)
             }
             Intent.ACTION_VIEW -> i.data?.let { model.importUris(listOf(it)) }
             OPEN_SHOP -> model.open(bg.anastasov.gotvarnik.ui.Screen.Shop)

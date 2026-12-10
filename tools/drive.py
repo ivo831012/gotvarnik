@@ -88,7 +88,11 @@ def pick_image(path):
             if "recepta" in t or "recepta" in d or re.search(r"Photo taken|Photo|Снимка", d):
                 b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
                 x1, y1, x2, y2 = map(int, b.groups())
-                tap_xy((x1 + x2) // 2, (y1 + y2) // 2); time.sleep(30); return
+                tap_xy((x1 + x2) // 2, (y1 + y2) // 2); time.sleep(2)
+                shot("picker2")
+                for lbl in ("Add", "Done", "Select"):
+                    if tap_text(lbl): break
+                time.sleep(30); return
         time.sleep(2)
     print("НЕ НАМЕРИХ СНИМКАТА В ИЗБОРА", flush=True)
 

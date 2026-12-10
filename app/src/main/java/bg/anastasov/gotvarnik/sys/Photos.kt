@@ -19,6 +19,11 @@ object Photos {
 
     fun cameraFile(ctx: Context) = File(dir(ctx), "camera.jpg")
 
+    /** Отделен файл за всяка страница, когато рецептата е на няколко снимки. */
+    fun pageFile(ctx: Context, n: Int) = File(dir(ctx), "page_$n.jpg")
+    fun pageUri(ctx: Context, n: Int): Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", pageFile(ctx, n))
+    fun clearPages(ctx: Context) { dir(ctx).listFiles()?.filter { it.name.startsWith("page_") }?.forEach { it.delete() } }
+
     fun importFrom(ctx: Context, src: Uri, recipeId: String): String {
         val bytes = ctx.contentResolver.openInputStream(src)?.use { it.readBytes() } ?: error("Снимката не се отвори")
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }

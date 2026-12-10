@@ -476,16 +476,31 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** Снимка на рецепта от книга или тефтер → текст → рецепта. */
-    fun importPhoto(uri: Uri) {
+    /** Снимки от камерата, които чакат да се разпознаят заедно (рецепта на няколко страници). */
+    var pages by mutableStateOf<List<Uri>>(emptyList())
+
+    fun addPage(u: Uri) { pages = pages + u }
+    fun cancelPages() { pages = emptyList(); runCatching { Photos.clearPages(ctx) } }
+    fun finishPages() { val p = pages; pages = emptyList(); if (p.isNotEmpty()) importPhotos(p) }
+
+    fun importPhoto(uri: Uri) = importPhotos(listOf(uri))
+
+    /** Една или няколко снимки на рецепта от книга или тефтер → текст → една рецепта. */
+    fun importPhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         scope.launch {
             val r = work("Разпознавам текста…") {
-                val text = Ocr.read(ctx, uri) { p -> scope.launch { busyText = "Разпознавам текста… $p%" } }
+                val n = uris.size
+                val text = uris.mapIndexed { i, u ->
+                    val head = if (n > 1) "Снимка ${i + 1} от $n · " else ""
+                    Ocr.read(ctx, u) { p -> scope.launch { busyText = "${head}Разпознавам текста… $p%" } }
+                }.joinToString("\n")
                 if (text.lines().count { it.isNotBlank() } < 3) throw ImportException("Не успях да прочета текст от снимката. Снимай отблизо, на светло и равно.")
                 RecipeParser.parse(text, "Рецепта от снимка", "manual", "", newId(), System.currentTimeMillis()).let { r ->
                     r.copy(ingredients = r.ingredients.map { if (!it.isGroup && it.qty.isEmpty()) WebRecipe.splitIngredient(it.name) else it })
                 }
             } ?: return@launch
+            runCatching { Photos.clearPages(ctx) }
             upsert(listOf(r))
             settings = settings.copy(onboarded = true)
             persist()
