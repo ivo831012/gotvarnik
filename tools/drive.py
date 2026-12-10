@@ -77,7 +77,7 @@ def pick_image(path):
     subprocess.run(["adb", "push", path, "/sdcard/Pictures/recepta.jpg"], capture_output=True)
     sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Pictures/recepta.jpg")
     time.sleep(3)
-    tap_text("Добави"); tap_text("Рецепта от снимка"); time.sleep(4)
+    tap_text("Добави"); tap_text("Рецепта от сним"); time.sleep(4)
     shot("picker")
     for _ in range(4):
         sh("uiautomator", "dump", "/sdcard/u.xml")
