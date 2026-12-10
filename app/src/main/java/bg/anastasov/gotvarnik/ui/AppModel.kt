@@ -15,6 +15,7 @@ import bg.anastasov.gotvarnik.data.ImportException
 import bg.anastasov.gotvarnik.data.RecipeUser
 import bg.anastasov.gotvarnik.sys.CookTimer
 import bg.anastasov.gotvarnik.sys.Photos
+import bg.anastasov.gotvarnik.sys.DriveUp
 import bg.anastasov.gotvarnik.sys.ShopWidget
 import bg.anastasov.gotvarnik.sys.TimerBus
 import bg.anastasov.gotvarnik.sys.Timers
@@ -449,6 +450,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             settings = settings.copy(onboarded = true)
             persist()
             afterImport(list, failed, edit = rough && list.size == 1)
+            pushNew(list)
             if (rough && list.size == 1) showToast("Провери името и текста")
         }
     }
@@ -475,6 +477,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             settings = settings.copy(onboarded = true)
             persist()
             afterImport(listOf(r), 0, edit = web != null)
+            if (r.source == "manual" && r.sourceId.isEmpty() || web != null) pushNew(listOf(r))
             if (web != null) showToast("Провери рецептата и махни излишното")
         }
     }
@@ -509,7 +512,49 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             persist()
             afterImport(listOf(r), 0, edit = true)
             showToast("Провери текста – снимките понякога се четат с грешки")
+            pushNew(listOf(r))
         }
+    }
+
+    // ---------- запис в Drive ----------
+    val driveOn get() = DriveUp.valid(settings.driveHook) && settings.folderId.isNotEmpty()
+    var driveBusy by mutableStateOf(false)
+    private var driveWarned = false
+
+    /** Качва (или обновява) рецепта като Google Doc в папката. Ръчната рецепта после става рецепта от папката. */
+    fun pushToDrive(id: String, quiet: Boolean = false, onDone: (Boolean) -> Unit = {}) {
+        val r = recipe(id) ?: return onDone(false)
+        if (!driveOn) return onDone(false)
+        val hook = settings.driveHook; val folder = settings.folderId
+        val docId = if (r.source == "folder") r.sourceId else null
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { DriveUp.upload(hook, folder, r, docId) } }
+            res.onSuccess { newId ->
+                if (r.source == "manual") {
+                    recipes = recipes.map { if (it.id == id) it.copy(source = "folder", sourceId = newId) else it }
+                    persist()
+                }
+                onDone(true)
+            }.onFailure { e ->
+                if (r.source == "manual" && !quiet && !driveWarned) { driveWarned = true; showToast("Не се записа в Drive: ${e.message ?: "грешка"}") }
+                onDone(false)
+            }
+        }
+    }
+
+    /** Нови рецепти от приложението → в Drive. */
+    private fun pushNew(list: List<Recipe>) {
+        if (!driveOn) return
+        list.forEach { n -> recipes.firstOrNull { it.source == "manual" && it.title == n.title }?.let { pushToDrive(it.id) } }
+    }
+
+    /** Всички ръчно добавени рецепти наведнъж (от Настройки). */
+    fun pushAllManual() {
+        val ids = recipes.filter { it.source == "manual" }.map { it.id }
+        if (ids.isEmpty() || !driveOn) return
+        driveBusy = true
+        var left = ids.size; var ok = 0
+        ids.forEach { id -> pushToDrive(id, quiet = true) { s -> if (s) ok++; left--; if (left == 0) { driveBusy = false; showToast("В Drive: $ok от ${ids.size}") } } }
     }
 
     /** Запис от формата „Нова рецепта“. */
@@ -529,12 +574,14 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         if (old != null) {
             recipes = recipes.map { if (it.id == id) old.copy(title = t, meta = meta, ingredients = ingredients, steps = st) else it }
             persist(); back(); showToast("Запазено")
+            pushToDrive(old.id, quiet = old.source == "folder")
         } else {
             val r = Recipe(id = newId(), title = t, meta = meta, intro = emptyList(), ingredients = ingredients, steps = st, notes = emptyList(),
                 source = "manual", sourceId = "", addedAt = System.currentTimeMillis())
             recipes = recipes + r
             settings = settings.copy(onboarded = true)
             persist()
+            pushToDrive(r.id)
             direction = 1; stack.clear(); stack.add(Screen.Home); stack.add(Screen.Detail(r.id))
             showToast("Добавена: $t")
         }
@@ -549,6 +596,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             if (it.id == id) old.copy(title = p.title, meta = p.meta, intro = p.intro, ingredients = p.ingredients, steps = p.steps, notes = p.notes) else it
         }
         persist(); back(); showToast("Запазено")
+        pushToDrive(id, quiet = old.source == "folder")
     }
 
     fun renameRecipe(id: String, title: String) {

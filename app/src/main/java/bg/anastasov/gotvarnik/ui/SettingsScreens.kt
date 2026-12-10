@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -136,6 +137,10 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
             Icon(Ic.chevron, c.inkMuted, 18.dp)
         }
 
+        if (s.folderId.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            DriveCard(m)
+        }
         Spacer(Modifier.height(12.dp))
         NavCard(Ic.history, "История на готвенето", if (m.log.isEmpty()) "Още нищо не е сготвено" else "${m.log.size} ${if (m.log.size == 1) "готвене" else "готвения"}") { m.go(Screen.History) }
         val hiddenN = m.recipes.count { it.source == "folder" && it.sourceId in m.hidden }
@@ -479,6 +484,66 @@ private fun KalinaCard(m: AppModel) {
             }, Modifier.fillMaxWidth(), BtnKind.Soft, icon = Ic.play, enabled = !testing, compact = true)
             if (status.isNotEmpty()) Txt(status, T.caption, if (status.endsWith("✓")) c.success else c.danger, Modifier.padding(top = 8.dp))
             if (key.isBlank()) Txt("Без ключ чете гласът на телефона. Ключът е същият като за „Тиха пауза“ (Azure → Speech service → Keys and Endpoint).", T.caption, c.inkMuted, Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun DriveCard(m: AppModel) {
+    val c = LocalColors.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var hook by rememberSaveable { mutableStateOf(m.settings.driveHook) }
+    var status by rememberSaveable { mutableStateOf("") }
+    var open by rememberSaveable { mutableStateOf(m.settings.driveHook.isEmpty()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val manual = m.recipes.count { it.source == "manual" }
+    Column(Modifier.fillMaxWidth().card(c).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth().press({ open = !open }, scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Ic.folder, c.primarySoft, c.onPrimarySoft)
+            Column(Modifier.weight(1f)) {
+                Txt("Записвай рецептите в Drive", T.bodyStrong, c.ink)
+                Txt(if (m.driveOn) "Включено – новите рецепти отиват в „${m.settings.folderName}“" else "Новите и променените рецепти – като Google Doc в папката", T.caption, c.inkMuted)
+            }
+            Icon(Ic.chevron, c.inkMuted, 18.dp)
+        }
+        if (open) {
+            Spacer(Modifier.height(12.dp))
+            Txt(
+                "Веднъж, от компютър или телефон:\n" +
+                    "1. Натисни „Копирай скрипта“.\n" +
+                    "2. Отвори script.google.com → New project, изтрий всичко и постави.\n" +
+                    "3. Deploy → New deployment → Web app. Execute as: Me, Who has access: Anyone → Deploy → разреши достъпа.\n" +
+                    "4. Копирай линка (Web app URL) и го постави тук.",
+                T.caption, c.ink,
+            )
+            Spacer(Modifier.height(10.dp))
+            PillButton("Копирай скрипта", {
+                val code = runCatching { ctx.assets.open("drive-script.js").use { String(it.readBytes()) } }.getOrDefault("")
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Готварник скрипт", code))
+                status = "Скриптът е копиран"
+            }, Modifier.fillMaxWidth(), BtnKind.Soft, icon = Ic.clipboard, compact = true)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().clip(R18).background(c.surfaceSoft).padding(14.dp)) {
+                if (hook.isEmpty()) Txt("https://script.google.com/macros/s/…/exec", T.body, c.inkMuted, maxLines = 1)
+                BasicTextField(
+                    hook, { hook = it.trim(); m.updateSettings { st -> st.copy(driveHook = hook) } }, singleLine = true,
+                    textStyle = T.body.copy(color = c.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Провери", {
+                    status = "Проверявам…"
+                    scope.launch {
+                        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { bg.anastasov.gotvarnik.sys.DriveUp.ping(hook) }
+                        status = if (ok) "Работи ✓" else "Не отговаря – провери линка и „Anyone“"
+                    }
+                }, Modifier.weight(1f), BtnKind.Ghost, compact = true, enabled = hook.isNotEmpty())
+                if (manual > 0) PillButton(if (m.driveBusy) "Качвам…" else "Качи ръчните ($manual)", { m.pushAllManual() }, Modifier.weight(1f), compact = true, enabled = m.driveOn && !m.driveBusy)
+            }
+            if (status.isNotEmpty()) Txt(status, T.caption, if (status.endsWith("✓") || status.contains("копиран")) c.success else c.inkMuted, Modifier.padding(top = 8.dp))
         }
     }
 }

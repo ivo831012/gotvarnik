@@ -28,6 +28,8 @@ data class Settings(
     val kalina: Boolean = true,
     val azureKey: String = "",
     val azureRegion: String = "westeurope",
+    /** Линк към скрипта в Google Apps Script, който записва рецептите в папката */
+    val driveHook: String = "",
 )
 
 data class ShopState(
@@ -88,6 +90,7 @@ class Store(context: Context) {
                 voice = s.optBoolean("voice", false), wave = false,
                 listen = s.optBoolean("listen", false), shopAwake = s.optBoolean("shopAwake", false),
                 kalina = s.optBoolean("kalina", true), azureKey = s.optString("azureKey"), azureRegion = s.optString("azureRegion", "westeurope"),
+                driveHook = s.optString("driveHook"),
             )
             val sh = o.optJSONObject("shop") ?: JSONObject()
             val sel = sh.optJSONObject("selection") ?: JSONObject()
@@ -116,7 +119,7 @@ class Store(context: Context) {
                     put("folderLink", st.folderLink); put("folderId", st.folderId); put("folderName", st.folderName)
                     put("lastSync", st.lastSync); put("themeMode", st.themeMode); put("palette", st.palette)
                     put("keepScreenOn", st.keepScreenOn); put("onboarded", st.onboarded); put("voice", st.voice); put("listen", st.listen); put("shopAwake", st.shopAwake)
-                    put("kalina", st.kalina); put("azureKey", st.azureKey); put("azureRegion", st.azureRegion)
+                    put("kalina", st.kalina); put("azureKey", st.azureKey); put("azureRegion", st.azureRegion); put("driveHook", st.driveHook)
                 })
                 put("shop", JSONObject().apply {
                     put("selection", JSONObject().apply { d.shop.selection.forEach { (k, v) -> put(k, v) } })
