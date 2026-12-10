@@ -97,6 +97,7 @@ fun App(m: AppModel) {
                     Screen.Onboard -> OnboardingScreen(m, pickFiles)
                     is Screen.Detail -> m.recipe(s.id)?.let { DetailScreen(m, it) } ?: Box(Modifier.fillMaxSize())
                     is Screen.Cook -> m.recipe(s.id)?.let { CookScreen(m, it) } ?: Box(Modifier.fillMaxSize())
+                    is Screen.Write -> WriteScreen(m, s.id)
                     is Screen.Edit -> m.recipe(s.id)?.let { EditScreen(m, it) } ?: Box(Modifier.fillMaxSize())
                 }
             }
@@ -115,6 +116,7 @@ fun App(m: AppModel) {
                 } else {
                     SheetOption(Ic.folder, "Свържи папка от Drive", "Рецептите ще идват сами") { addSheet = false; m.open(Screen.Prefs) }
                 }
+                SheetOption(Ic.pencil, "Напиши рецепта", "Име, продукти и стъпки – на ръка") { addSheet = false; m.go(Screen.Write()) }
                 SheetOption(Ic.camera, "Снимай рецепта", "От книга или тефтер – текстът се разпознава") {
                     addSheet = false
                     runCatching { bg.anastasov.gotvarnik.sys.Photos.cameraFile(ctx).delete(); ocrCamera.launch(bg.anastasov.gotvarnik.sys.Photos.cameraUri(ctx)) }

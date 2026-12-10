@@ -58,7 +58,7 @@ fun SubHeader(m: AppModel, title: String, sub: String, trailing: @Composable () 
 }
 
 @Composable
-private fun Stepper(label: String, sub: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
+internal fun Stepper(label: String, sub: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     val c = LocalColors.current
     Row(
         Modifier.fillMaxWidth().card(c, R18, 4.dp).padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),

@@ -23,6 +23,9 @@ import bg.anastasov.gotvarnik.sys.WidgetBus
 import bg.anastasov.gotvarnik.data.Importer
 import bg.anastasov.gotvarnik.data.Recipe
 import bg.anastasov.gotvarnik.data.RecipeParser
+import bg.anastasov.gotvarnik.data.Step
+import bg.anastasov.gotvarnik.data.Ingredient
+import bg.anastasov.gotvarnik.data.Meta
 import bg.anastasov.gotvarnik.data.Settings
 import bg.anastasov.gotvarnik.data.ShopState
 import bg.anastasov.gotvarnik.data.Shopping
@@ -47,6 +50,7 @@ sealed interface Screen {
     data class Detail(val id: String) : Screen
     data class Cook(val id: String) : Screen
     data class Edit(val id: String) : Screen
+    data class Write(val id: String? = null) : Screen
     data object Onboard : Screen
 }
 
@@ -487,6 +491,34 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
             persist()
             afterImport(listOf(r), 0, edit = true)
             showToast("Провери текста – снимките понякога се четат с грешки")
+        }
+    }
+
+    /** Запис от формата „Нова рецепта“. */
+    fun saveWritten(id: String?, title: String, portions: Int, minutes: Int, ings: List<Pair<String, String>>, steps: List<String>) {
+        val t = title.trim()
+        if (t.isEmpty()) { showToast("Напиши име на рецептата"); return }
+        if (ings.isEmpty() && steps.isEmpty()) { showToast("Добави поне един продукт или стъпка"); return }
+        val old = id?.let { recipe(it) }
+        val keep = old?.meta.orEmpty().filterNot { it.key.contains("порци", true) || it.key.contains("време", true) || it.key.contains("общо", true) }
+        val meta = buildList {
+            if (portions > 0) add(Meta("Порции", "$portions"))
+            if (minutes > 0) add(Meta("Време", if (minutes >= 60) "${minutes / 60} ч ${minutes % 60} мин".replace(" 0 мин", "") else "$minutes мин"))
+            addAll(keep)
+        }
+        val ingredients = ings.map { (n, q) -> Ingredient(n.replaceFirstChar { it.uppercase() }, q) }
+        val st = steps.map { RecipeParser.parse("## Приготвяне\n1. $it", "", "", "", "", 0).steps.firstOrNull() ?: Step("", it) }
+        if (old != null) {
+            recipes = recipes.map { if (it.id == id) old.copy(title = t, meta = meta, ingredients = ingredients, steps = st) else it }
+            persist(); back(); showToast("Запазено")
+        } else {
+            val r = Recipe(id = newId(), title = t, meta = meta, intro = emptyList(), ingredients = ingredients, steps = st, notes = emptyList(),
+                source = "manual", sourceId = "", addedAt = System.currentTimeMillis())
+            recipes = recipes + r
+            settings = settings.copy(onboarded = true)
+            persist()
+            direction = 1; stack.clear(); stack.add(Screen.Home); stack.add(Screen.Detail(r.id))
+            showToast("Добавена: $t")
         }
     }
 

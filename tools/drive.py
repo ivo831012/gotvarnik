@@ -126,6 +126,12 @@ def run(prefix, full=True):
         pick_image(PHOTO); shot(f"{prefix}04-ot-snimka")
         tap_text("Запази"); time.sleep(1); shot(f"{prefix}04b-zapazena")
         back(); time.sleep(1)
+    if full:
+        drawer("Добави рецепта"); tap_text("Напиши рецепта"); time.sleep(1)
+        tap_text("напр. Мусака на баба"); sh("input", "text", "Test"); time.sleep(0.5)
+        tap_text("продукт"); sh("input", "text", "Brashno"); tap_text("количество"); sh("input", "text", "200g")
+        sh("input", "keyevent", "111"); time.sleep(0.5); shot(f"{prefix}04c-napishi")
+        tap_text("Отказ"); time.sleep(1)
     shot(f"{prefix}05-nachalo")
     sh("input", "swipe", "500", "1900", "500", "1100", "400"); shot(f"{prefix}05b-skrol")
     long_press_text("Печен карфиол с яйце и подправки"); shot(f"{prefix}06-zadrazh")
