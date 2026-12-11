@@ -1,0 +1,23 @@
+снимка d01-nachalo
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=bg.anastasov.gotvarnik/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=bg.anastasov.gotvarnik/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+СПИСЪК: да за 2.5 s
+снимка d02-spisak
+заглавие: ['Рецепти · 161']
+снимка d03-skrol1
+снимка d03-skrol6
+памет след превъртане: 91 MB
+снимка d04-recepta-01
+снимка d04-recepta-07
+снимка d04-recepta-07-snimki
+ОТВОРЕНИ: 27, заредени 27, неуспешни 0; време средно 5.2 s, най-бавно 5.8 s
+памет след отварянето: 101 MB
+снимка d05-spisak-sled
+alive=140
+след изтриване в Drive: ['Рецепти · 141']
+снимка d06-sled-iztrivane
+СРИВОВЕ в logcat: 0
+ПРОБЛЕМИ: няма
+ГОТОВО
