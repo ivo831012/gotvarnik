@@ -20,7 +20,7 @@ def shot(name):
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     print("снимка", name, flush=True)
 
-def nodes():
+def nodes(_again=True):
     sh("uiautomator", "dump", "/sdcard/u.xml")
     xml = sh("cat", "/sdcard/u.xml")
     out = []
@@ -28,6 +28,13 @@ def nodes():
         n = m.group(0)
         t = re.search(r'text="([^"]*)"', n); b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
         if t and b and t.group(1): out.append((t.group(1), tuple(map(int, b.groups()))))
+    # прозорецът „... isn't responding“ на емулатора (не е от приложението) – махаме го
+    if _again and any("isn't responding" in t for t, _ in out):
+        print("(емулатор: системен прозорец „isn't responding“ – натискам Wait)", flush=True)
+        for t, b in out:
+            if t == "Wait": tap_b(b)
+        time.sleep(2)
+        return nodes(False)
     return out
 
 def find(txt, exact=False):
@@ -75,6 +82,7 @@ def check(what):
         problems.append("СРИВ след: " + what); print("!!! приложението не работи след:", what, flush=True)
         launch()
 
+time.sleep(20); sh("input", "keyevent", "3"); time.sleep(5); nodes()
 sh("pm", "clear", PKG)
 sh("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
 subprocess.run(["adb", "logcat", "-c"])
