@@ -67,6 +67,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     var soon by mutableStateOf<Set<String>>(emptySet()); private set
     var hidden by mutableStateOf<Set<String>>(emptySet()); private set
     var log by mutableStateOf<List<CookLog>>(emptyList()); private set
+    var cats by mutableStateOf(Classify.defaultCats); private set
     /** рецептите без скритите */
     val shown: List<Recipe> get() = if (hidden.isEmpty()) recipes else recipes.filter { it.source != "folder" || it.sourceId !in hidden }
     var timers by mutableStateOf<List<CookTimer>>(emptyList()); private set
@@ -101,7 +102,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     private fun apply(d: AppData) {
         settings = d.settings; shop = d.shop; user = d.user; menu = d.menu; pantry = d.pantry
-        soon = d.soon; hidden = d.hidden; log = d.log
+        soon = d.soon; hidden = d.hidden; log = d.log; cats = d.cats
     }
 
     /** При връщане в приложението – уиджетът може да е отметнал нещо. */
@@ -150,7 +151,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     // ---------- запис ----------
     private fun persist() {
-        val r = recipes; val d = AppData(settings, shop, user, menu, pantry, soon, hidden, log)
+        val r = recipes; val d = AppData(settings, shop, user, menu, pantry, soon, hidden, log, cats)
         scope.launch(Dispatchers.IO) {
             synchronized(Store::class.java) { store.saveRecipes(r); store.save(d) }
             runCatching { ShopWidget.refresh(ctx) }
@@ -206,6 +207,40 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     // ---------- лични данни ----------
     fun u(id: String) = user[id] ?: RecipeUser()
     private fun editUser(id: String, f: (RecipeUser) -> RecipeUser) { user = user + (id to f(u(id))); persist() }
+
+    // ---------- категории ----------
+    /** Избраните категории на рецептата, иначе отгатнатата. */
+    fun catsOf(r: Recipe): List<String> {
+        val x = u(r.id).cats
+        return if (x.isNotEmpty()) x.filter { it in cats } else listOfNotNull(Classify.guessCat(r, cats))
+    }
+
+    fun toggleCat(r: Recipe, cat: String) {
+        val now = catsOf(r)
+        val next = if (cat in now) now - cat else now + cat
+        editUser(r.id) { it.copy(cats = next.ifEmpty { listOf("") }) }
+    }
+
+    fun setCats(id: String, list: List<String>) { editUser(id) { it.copy(cats = list.ifEmpty { listOf("") }) } }
+
+    fun addCategory(name: String): String? {
+        val n = name.trim().replaceFirstChar { it.uppercase() }
+        if (n.isEmpty()) return null
+        if (cats.none { it.equals(n, true) }) { cats = cats + n; persist() }
+        return cats.first { it.equals(n, true) }
+    }
+
+    fun removeCategory(name: String) {
+        cats = cats - name
+        user = user.mapValues { (_, x) -> if (name in x.cats) x.copy(cats = (x.cats - name).ifEmpty { listOf("") }) else x }
+        persist()
+    }
+
+    fun moveCategory(name: String, dir: Int) {
+        val i = cats.indexOf(name); val j = i + dir
+        if (i < 0 || j !in cats.indices) return
+        cats = cats.toMutableList().apply { add(j, removeAt(i)) }; persist()
+    }
 
     fun toggleFav(id: String) {
         val now = !u(id).fav
@@ -558,7 +593,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     }
 
     /** Запис от формата „Нова рецепта“. */
-    fun saveWritten(id: String?, title: String, portions: Int, minutes: Int, ings: List<Pair<String, String>>, steps: List<String>) {
+    fun saveWritten(id: String?, title: String, portions: Int, minutes: Int, ings: List<Pair<String, String>>, steps: List<String>, chosen: List<String>? = null) {
         val t = title.trim()
         if (t.isEmpty()) { showToast("Напиши име на рецептата"); return }
         if (ings.isEmpty() && steps.isEmpty()) { showToast("Добави поне един продукт или стъпка"); return }
@@ -573,12 +608,14 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         val st = steps.map { RecipeParser.parse("## Приготвяне\n1. $it", "", "", "", "", 0).steps.firstOrNull() ?: Step("", it) }
         if (old != null) {
             recipes = recipes.map { if (it.id == id) old.copy(title = t, meta = meta, ingredients = ingredients, steps = st) else it }
+            if (chosen != null) setCats(old.id, chosen)
             persist(); back(); showToast("Запазено")
             pushToDrive(old.id, quiet = old.source == "folder")
         } else {
             val r = Recipe(id = newId(), title = t, meta = meta, intro = emptyList(), ingredients = ingredients, steps = st, notes = emptyList(),
                 source = "manual", sourceId = "", addedAt = System.currentTimeMillis())
             recipes = recipes + r
+            if (chosen != null) setCats(r.id, chosen)
             settings = settings.copy(onboarded = true)
             persist()
             pushToDrive(r.id)

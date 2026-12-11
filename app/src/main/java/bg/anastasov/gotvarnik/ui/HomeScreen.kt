@@ -55,7 +55,6 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf("all") }
     var actionsFor by remember { mutableStateOf<String?>(null) }
 
-    val kinds = remember(m.shown) { m.shown.associate { it.id to Classify.kind(it) } }
     val mins = remember(m.shown) { m.shown.associate { it.id to Classify.minutes(it) } }
     val q = query.trim()
     val list = m.shown.sortedBy { it.title.lowercase() }.filter { r ->
@@ -64,10 +63,10 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
                 "all" -> true
                 "fav" -> m.u(r.id).fav
                 "quick" -> (mins[r.id] ?: Int.MAX_VALUE) <= 30
-                else -> kinds[r.id]?.name == filter
+                else -> filter.startsWith("cat:") && filter.removePrefix("cat:") in m.catsOf(r)
             }
     }
-    val kindCounts = kinds.values.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
+    val catCounts = m.cats.map { cat -> cat to m.shown.count { cat in m.catsOf(it) } }.filter { it.second > 0 }
     val anyFav = m.shown.any { m.u(it.id).fav }
     val anyQuick = mins.values.any { (it ?: Int.MAX_VALUE) <= 30 }
     val recent = m.shown.filter { m.u(it.id).lastCooked > 0 }.sortedByDescending { m.u(it.id).lastCooked }.take(8)
@@ -154,8 +153,8 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
             item { Chip("Всички", filter == "all") { filter = "all" } }
             if (anyFav || filter == "fav") item { Chip("♥ Любими", filter == "fav") { filter = if (filter == "fav") "all" else "fav" } }
             if (anyQuick) item { Chip("До 30 мин", filter == "quick") { filter = if (filter == "quick") "all" else "quick" } }
-            kindCounts.forEach { (k, n) ->
-                item { Chip("${k.label} · $n", filter == k.name) { filter = if (filter == k.name) "all" else k.name } }
+            catCounts.forEach { (k, n) ->
+                item { Chip("$k · $n", filter == "cat:$k") { filter = if (filter == "cat:$k") "all" else "cat:$k" } }
             }
         }
         }

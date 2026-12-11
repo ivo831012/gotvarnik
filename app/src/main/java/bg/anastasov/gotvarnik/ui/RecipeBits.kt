@@ -73,22 +73,27 @@ fun Stars(value: Int, size: Dp = 18.dp, onPick: ((Int) -> Unit)? = null) {
 fun RecipeActionsSheet(m: AppModel, r: Recipe?, onDismiss: () -> Unit) {
     val c = LocalColors.current
     var days by remember(r?.id) { mutableStateOf(false) }
+    var catMode by remember(r?.id) { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(r != null) {
         if (r != null) m.navHidden = true
         onDispose { m.navHidden = false }
     }
-    BottomSheet(r != null, { days = false; onDismiss() }) {
+    BottomSheet(r != null, { days = false; catMode = false; onDismiss() }) {
         val x = r ?: return@BottomSheet
-        val close = { days = false; onDismiss() }
+        val close = { days = false; catMode = false; onDismiss() }
         Row(Modifier.padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RecipeArt(x, m.u(x.id).photo, 44.dp)
             Txt(x.title, T.title, c.ink, maxLines = 2)
         }
-        if (!days) {
+        if (catMode) {
+            CategoryPicker(m, m.catsOf(x), { cat -> m.toggleCat(x, cat) })
+            PillButton("Готово", close, Modifier.fillMaxWidth().padding(top = 10.dp), compact = true)
+        } else if (!days) {
             val fav = m.u(x.id).fav
             SheetOption(if (fav) Ic.heartFill else Ic.heart, if (fav) "Махни от любими" else "Любима", "Излиза с филтъра „Любими“") { close(); m.toggleFav(x.id) }
             SheetOption(Ic.cart, if (m.inShop(x.id)) "Махни от списъка" else "Купи продуктите", "Списъкът за пазаруване") { close(); m.toggleShop(x) }
             SheetOption(Ic.calendar, "В менюто", "Избери ден от седмицата") { days = true }
+            SheetOption(Ic.tag, "Категории", m.catsOf(x).joinToString(", ").ifEmpty { "Закуски, основни, десерти…" }) { catMode = true }
             if (x.steps.isNotEmpty()) SheetOption(Ic.play, "Готвя", "Стъпка по стъпка") { close(); m.go(Screen.Cook(x.id)) }
             if (x.ingredients.none { it.isGroup }) SheetOption(Ic.pencil, "Промени", "Име, продукти и стъпки") { close(); m.go(Screen.Write(x.id)) }
             SheetOption(Ic.clipboard, "Редактирай като текст", "Махни излишни редове, поправи текста") { close(); m.go(Screen.Edit(x.id)) }
@@ -109,5 +114,30 @@ fun RecipeActionsSheet(m: AppModel, r: Recipe?, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Избор на категории: докосваш, за да сложиш или махнеш; отдолу – нова категория. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun CategoryPicker(m: AppModel, selected: List<String>, onToggle: (String) -> Unit) {
+    val c = LocalColors.current
+    var name by remember { mutableStateOf("") }
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        m.cats.forEach { cat -> Chip(if (cat in selected) "✓ $cat" else cat, cat in selected) { onToggle(cat) } }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(R18).background(c.surface).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+            if (name.isEmpty()) Txt("Нова категория, напр. Постни", T.body, c.inkMuted, maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(
+                name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.ink),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        RoundIconButton(Ic.plus, { m.addCategory(name)?.let { if (it !in selected) onToggle(it) }; name = "" },
+            if (name.isBlank()) c.surfaceSoft else c.primary, if (name.isBlank()) c.inkMuted else c.onPrimary, size = 40.dp)
     }
 }

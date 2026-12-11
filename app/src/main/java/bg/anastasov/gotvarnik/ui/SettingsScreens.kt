@@ -142,6 +142,8 @@ fun SettingsScreen(m: AppModel, onPickFiles: () -> Unit) {
             DriveCard(m)
         }
         Spacer(Modifier.height(12.dp))
+        CatsCard(m)
+        Spacer(Modifier.height(12.dp))
         NavCard(Ic.history, "История на готвенето", if (m.log.isEmpty()) "Още нищо не е сготвено" else "${m.log.size} ${if (m.log.size == 1) "готвене" else "готвения"}") { m.go(Screen.History) }
         val hiddenN = m.recipes.count { it.source == "folder" && it.sourceId in m.hidden }
         if (hiddenN > 0) {
@@ -544,6 +546,46 @@ private fun DriveCard(m: AppModel) {
                 if (manual > 0) PillButton(if (m.driveBusy) "Качвам…" else "Качи ръчните ($manual)", { m.pushAllManual() }, Modifier.weight(1f), compact = true, enabled = m.driveOn && !m.driveBusy)
             }
             if (status.isNotEmpty()) Txt(status, T.caption, if (status.endsWith("✓") || status.contains("копиран")) c.success else c.inkMuted, Modifier.padding(top = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun CatsCard(m: AppModel) {
+    val c = LocalColors.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().card(c).padding(16.dp)) {
+        Row(Modifier.fillMaxWidth().press({ open = !open }, scaleTo = 0.99f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Ic.tag, c.primarySoft, c.onPrimarySoft)
+            Column(Modifier.weight(1f)) {
+                Txt("Категории", T.bodyStrong, c.ink)
+                Txt(m.cats.joinToString(" · ").ifEmpty { "Няма" }, T.caption, c.inkMuted, maxLines = 2)
+            }
+            Icon(Ic.chevron, c.inkMuted, 18.dp)
+        }
+        if (open) {
+            Spacer(Modifier.height(8.dp))
+            m.cats.forEachIndexed { i, cat ->
+                val n = m.recipes.count { cat in m.catsOf(it) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Txt(cat, T.body, c.ink, Modifier.weight(1f))
+                    Txt("$n", T.caption, c.inkMuted)
+                    if (i > 0) RoundIconButton(Ic.chevronUp, { m.moveCategory(cat, -1) }, c.surfaceSoft, c.ink, size = 34.dp)
+                    RoundIconButton(Ic.close, { m.removeCategory(cat) }, c.surfaceSoft, c.danger, size = 34.dp)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(R18).background(c.surfaceSoft).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    if (name.isEmpty()) Txt("Нова категория", T.body, c.inkMuted, maxLines = 1)
+                    BasicTextField(
+                        name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.ink),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(c.primary), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                RoundIconButton(Ic.plus, { m.addCategory(name); name = "" }, if (name.isBlank()) c.surface else c.primary, if (name.isBlank()) c.inkMuted else c.onPrimary, size = 40.dp)
+            }
+            Txt("Рецепта без избрана категория получава отгатната. Слагаш категория от ⋮ на рецептата или със задържане.", T.caption, c.inkMuted, Modifier.padding(top = 8.dp))
         }
     }
 }

@@ -85,6 +85,8 @@ data class RecipeUser(
     val note: String = "",
     val lastCooked: Long = 0L,
     val photo: String = "",
+    /** категории, избрани ръчно (празно = отгатнати) */
+    val cats: List<String> = emptyList(),
 )
 
 /** Вид на ястието и иконка – познава се по думите в рецептата. */
@@ -105,6 +107,26 @@ object Classify {
         Kind.EGG to listOf("омлет", "яйца на очи", "бъркани яйца", "яйца по панагюрски", "мише гнездо"),
         Kind.VEG to listOf("карфиол", "броколи", "картоф", "тиквичк", "спанак", "патладжан", "чушк", "гъби", "печурк", "зеле", "моркови", "домат", "боб", "леща", "грах"),
     )
+
+    val defaultCats = listOf("Закуски", "Супи", "Салати", "Основни", "Тестени", "Десерти")
+
+    /** Отгатната категория, ако потребителят не е избрал – само от тези в списъка му. */
+    fun guessCat(r: Recipe, cats: List<String>): String? {
+        val t = r.title.lowercase()
+        val want = when {
+            listOf("закуска", "палачинк", "мекици", "попара", "омлет", "катми", "гофрет").any { t.contains(it) } -> "Закуски"
+            else -> when (kind(r)) {
+                Kind.SALAD -> "Салати"
+                Kind.SOUP -> "Супи"
+                Kind.DESSERT -> "Десерти"
+                Kind.PIE, Kind.EGG -> "Закуски"
+                Kind.DOUGH -> "Тестени"
+                Kind.MEAT, Kind.FISH, Kind.VEG -> "Основни"
+                Kind.OTHER -> null
+            }
+        }
+        return want?.takeIf { it in cats }
+    }
 
     fun kind(r: Recipe): Kind {
         val title = r.title.lowercase()

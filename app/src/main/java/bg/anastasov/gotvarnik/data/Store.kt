@@ -55,6 +55,8 @@ data class AppData(
     val hidden: Set<String> = emptySet(),
     /** кога какво е готвено */
     val log: List<CookLog> = emptyList(),
+    /** списъкът с категории на потребителя */
+    val cats: List<String> = Classify.defaultCats,
 )
 
 data class CookLog(val id: String, val at: Long)
@@ -101,7 +103,8 @@ class Store(context: Context) {
             val u = o.optJSONObject("user") ?: JSONObject()
             val user = u.keys().asSequence().associateWith { k ->
                 val x = u.getJSONObject(k)
-                RecipeUser(x.optBoolean("fav"), x.optInt("rating"), x.optString("note"), x.optLong("lastCooked"), x.optString("photo"))
+                RecipeUser(x.optBoolean("fav"), x.optInt("rating"), x.optString("note"), x.optLong("lastCooked"), x.optString("photo"),
+                    (x.optJSONArray("cats") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) } })
             }
             val m = o.optJSONObject("menu") ?: JSONObject()
             val menu = m.keys().asSequence().associateWith { k -> val a = m.getJSONArray(k); (0 until a.length()).map { a.getString(it) } }
@@ -109,7 +112,8 @@ class Store(context: Context) {
             fun set(n: String) = (o.optJSONArray(n) ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
             val lg = o.optJSONArray("log") ?: JSONArray()
             val log = (0 until lg.length()).map { lg.getJSONArray(it) }.map { CookLog(it.getString(0), it.getLong(1)) }
-            return AppData(settings, shop, user, menu, (0 until p.length()).map { p.getString(it) }.toSet(), set("soon"), set("hidden"), log)
+            val cats = o.optJSONArray("cats")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: Classify.defaultCats
+            return AppData(settings, shop, user, menu, (0 until p.length()).map { p.getString(it) }.toSet(), set("soon"), set("hidden"), log, cats)
         }
 
         fun toJson(d: AppData): JSONObject {
@@ -128,7 +132,7 @@ class Store(context: Context) {
                 })
                 put("user", JSONObject().apply {
                     d.user.forEach { (k, x) ->
-                        put(k, JSONObject().apply { put("fav", x.fav); put("rating", x.rating); put("note", x.note); put("lastCooked", x.lastCooked); put("photo", x.photo) })
+                        put(k, JSONObject().apply { put("fav", x.fav); put("rating", x.rating); put("note", x.note); put("lastCooked", x.lastCooked); put("photo", x.photo); if (x.cats.isNotEmpty()) put("cats", JSONArray(x.cats)) })
                     }
                 })
                 put("menu", JSONObject().apply { d.menu.forEach { (k, v) -> put(k, JSONArray(v)) } })
@@ -136,6 +140,7 @@ class Store(context: Context) {
                 put("soon", JSONArray(d.soon.toList()))
                 put("hidden", JSONArray(d.hidden.toList()))
                 put("log", JSONArray(d.log.map { JSONArray(listOf(it.id, it.at)) }))
+                put("cats", JSONArray(d.cats))
             }
         }
     }

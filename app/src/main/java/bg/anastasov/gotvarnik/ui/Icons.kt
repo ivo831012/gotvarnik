@@ -34,6 +34,7 @@ object Ic {
     val search = make("search", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z", "M20 20l-4-4")
     val back = make("back", "M15 6l-6 6 6 6")
     val chevron = make("chev", "M9 6l6 6-6 6")
+    val chevronUp = make("chevup", "M6 15l6-6 6 6")
     val close = make("close", "M6 6l12 12M18 6L6 18")
     val plus = make("plus", "M12 5v14M5 12h14", stroke = 2.4f)
     val minus = make("minus", "M5 12h14", stroke = 2.4f)
@@ -59,6 +60,7 @@ object Ic {
     // ---- общи ----
     private const val STAR = "M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"
     val star = make("star", STAR)
+    val tag = make("tag", "M3 12V4h8l10 10-8 8z", "M7.5 8.5h.01")
     val starFill = filled("starf", STAR)
     private const val HEART = "M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"
     val heart = make("heart", HEART)

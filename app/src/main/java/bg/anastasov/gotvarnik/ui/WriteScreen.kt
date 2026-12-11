@@ -50,6 +50,7 @@ fun WriteScreen(m: AppModel, id: String?) {
     var title by remember { mutableStateOf(old?.title ?: "") }
     var portions by remember { mutableIntStateOf(old?.let { Classify.portions(it) } ?: 4) }
     var minutes by remember { mutableStateOf(old?.let { Classify.minutes(it) }?.toString() ?: "") }
+    var chosen by remember { mutableStateOf(old?.let { m.catsOf(it) } ?: emptyList()) }
     val ings = remember {
         mutableStateListOf<IngRow>().apply {
             old?.ingredients?.filter { !it.isGroup }?.forEach { add(IngRow(it.name, it.qty)) }
@@ -79,6 +80,10 @@ fun WriteScreen(m: AppModel, id: String?) {
                 }
                 Field(minutes, { v -> minutes = v.filter { it.isDigit() }.take(4) }, "мин", Modifier.width(110.dp), number = true)
             }
+
+            Spacer(Modifier.height(20.dp))
+            Label("Категория")
+            CategoryPicker(m, chosen) { cat -> chosen = if (cat in chosen) chosen - cat else chosen + cat }
 
             Spacer(Modifier.height(20.dp))
             Label("Продукти")
@@ -111,6 +116,7 @@ fun WriteScreen(m: AppModel, id: String?) {
                     id, title, portions, minutes.toIntOrNull() ?: 0,
                     ings.map { it.name.trim() to it.qty.trim() }.filter { it.first.isNotEmpty() },
                     steps.map { it.text.trim() }.filter { it.isNotEmpty() },
+                    chosen,
                 )
             }, Modifier.weight(1f), icon = Ic.check, enabled = title.isNotBlank())
         }
