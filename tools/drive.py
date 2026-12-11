@@ -141,6 +141,8 @@ def run(prefix, full=True):
     long_press_text("Печен карфиол с яйце и подправки"); shot(f"{prefix}06-zadrazh")
     tap_text("Изтрий"); time.sleep(0.3); shot(f"{prefix}07-otmeni")
     tap_text("Отмени"); time.sleep(1); shot(f"{prefix}07b-varnata")
+    long_press_text("Печен карфиол с яйце и подправки"); tap_text("Категории"); tap_text("Основни"); shot(f"{prefix}07c-kategorii")
+    tap_text("Готово"); time.sleep(1); shot(f"{prefix}07d-filtri")
     tap_text("Какво да сготвя?"); tap_text("Яйца"); tap_text("Сирене"); tap_text("Сирене"); tap_text("Кисело мляко")
     shot(f"{prefix}08-izticha")
     back()
