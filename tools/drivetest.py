@@ -117,7 +117,7 @@ time.sleep(2)
 opened, loaded, failed = set(), 0, 0
 t_open = []
 rounds = 0
-while len(opened) < 40 and rounds < 30:
+while len(opened) < 45 and rounds < 140:
     rounds += 1
     vis = [(t, b) for t, b in nodes() if re.fullmatch(r"Тест \d{3} .+", t) and t not in opened and b[1] > 300 and b[3] < 2250]
     if not vis:
@@ -130,10 +130,11 @@ while len(opened) < 40 and rounds < 30:
     if st == "ok": loaded += 1
     else: failed += 1; print("не се зареди:", t, st, flush=True)
     n = len(opened)
-    if n in (1, 2, 5) or st != "ok":
+    if n in (1, 7, 40) or st != "ok":
         shot(f"d04-recepta-{n:02d}")
-        if n == 1:
-            scroll(1100); shot(f"d04-recepta-{n:02d}-snimki"); scroll(-1100)
+        if n == 7:
+            scroll(1100)
+            shot(f"d04-recepta-{n:02d}-snimki"); scroll(-1100)
     check("отваряне на " + t)
     back(); time.sleep(0.5)
 print(f"ОТВОРЕНИ: {len(opened)}, заредени {loaded}, неуспешни {failed}; време средно {sum(t_open) / max(1, len(t_open)):.1f} s, най-бавно {max(t_open or [0]):.1f} s", flush=True)
