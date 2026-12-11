@@ -1,0 +1,79 @@
+name: Проверка с Drive
+
+# Ръчно пускане: билд без Release, емулатор с фалшив Drive (160 документа със снимки)
+# и по желание проверка на истинска папка – в лога излизат САМО бройки.
+on:
+  workflow_dispatch:
+    inputs:
+      folder:
+        description: "id на споделена папка (по желание)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Истинска папка (само бройки)
+        run: |
+          F=$(jq -r '.inputs.folder // ""' "$GITHUB_EVENT_PATH")
+          if [ -z "$F" ]; then echo "без папка – пропускам"; exit 0; fi
+          echo "::add-mask::$F"
+          python3 tools/drivelist.py "$F" /tmp/ids.tsv
+          ids=$(cut -f1 /tmp/ids.tsv); for i in $ids; do echo "::add-mask::$i"; done
+          cd tools/drivecheck && gradle -q --no-daemon run --args="/tmp/ids.tsv"
+
+  emu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Шрифт и речник
+        run: |
+          mkdir -p app/src/main/res/font app/src/main/assets/tessdata
+          curl -fsSL -o app/src/main/res/font/manrope.ttf "https://github.com/google/fonts/raw/main/ofl/manrope/Manrope%5Bwght%5D.ttf"
+          curl -fsSL -o app/src/main/assets/tessdata/bul.traineddata "https://github.com/tesseract-ocr/tessdata_fast/raw/main/bul.traineddata"
+      - name: Билд
+        run: gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk app.apk
+      - name: Фалшивият Drive
+        run: |
+          pip install -q pillow
+          nohup python3 tools/fakedrive.py 8000 > fakedrive.log 2>&1 &
+          for i in $(seq 1 60); do grep -q "слушам" fakedrive.log && break; sleep 2; done
+          cat fakedrive.log
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 2048M
+          disable-animations: false
+          script: |
+            adb install -r app.apk
+            python3 tools/drivetest.py screens 2>&1 | tee drivetest.log
+      - name: Качи снимките в клон screens
+        if: always()
+        run: |
+          mkdir -p screens; cp drivetest.log screens/ 2>/dev/null || true
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git checkout --orphan screens
+          git rm -rfq --cached . >/dev/null
+          git add screens
+          git commit -qm "проверка ${{ github.run_number }}"
+          git push -f origin screens

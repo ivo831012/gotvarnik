@@ -22,6 +22,10 @@ data class Recipe(
     val source: String,
     val sourceId: String,
     val addedAt: Long,
+    /** снимки от документа в Drive: пътища до файлове в кеша или адреси */
+    val images: List<String> = emptyList(),
+    /** рецепта от Drive, още неотворена – знаем само името */
+    val stub: Boolean = false,
 ) {
     val realIngredients get() = ingredients.filter { !it.isGroup }
 

@@ -33,7 +33,7 @@ fun EditScreen(m: AppModel, r: Recipe) {
     var title by rememberSaveable(r.id) { mutableStateOfText(r.title) }
     var text by rememberSaveable(r.id) { mutableStateOfText(RecipeParser.editText(r).substringAfter('\n').trimStart('\n')) }
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        SubHeader(m, "Редактирай", if (r.source == "folder") "Промените важат до следващото обновяване от папката" else "Изтрий излишните редове и поправи грешките")
+        SubHeader(m, "Редактирай", if (r.source == "folder") "Ще се запази като твоя рецепта (и в Drive, ако е включено)" else "Изтрий излишните редове и поправи грешките")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
             Txt("Име на рецептата", T.heading, c.ink, Modifier.padding(bottom = 8.dp))
             BasicTextField(

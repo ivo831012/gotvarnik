@@ -33,6 +33,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
+        android:networkSecurityConfig="@xml/network"
         android:theme="@style/Theme.Gotvarnik">
 
         <activity

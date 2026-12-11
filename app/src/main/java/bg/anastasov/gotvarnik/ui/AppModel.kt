@@ -16,6 +16,8 @@ import bg.anastasov.gotvarnik.data.RecipeUser
 import bg.anastasov.gotvarnik.sys.CookTimer
 import bg.anastasov.gotvarnik.sys.Photos
 import bg.anastasov.gotvarnik.sys.DriveUp
+import bg.anastasov.gotvarnik.sys.DocCache
+import bg.anastasov.gotvarnik.sys.DriveItem
 import bg.anastasov.gotvarnik.sys.ShopWidget
 import bg.anastasov.gotvarnik.sys.TimerBus
 import bg.anastasov.gotvarnik.sys.Timers
@@ -37,6 +39,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.UUID
 
 sealed interface Screen {
@@ -58,7 +62,20 @@ sealed interface Screen {
 class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     private val store = Store(ctx)
 
+    /** моите рецепти + рецептите от папката в Drive (неотворените са „празни“ – само име) */
     var recipes by mutableStateOf<List<Recipe>>(emptyList()); private set
+    /** моите рецепти – само те се пазят в приложението */
+    private var mine: List<Recipe> = emptyList()
+        set(v) { field = v; rebuild() }
+    /** какво има в папката – само имена и id */
+    var driveItems by mutableStateOf<List<DriveItem>>(emptyList()); private set
+    /** отворените рецепти от Drive (текстът е малък; снимките са на диска) */
+    private var parsed: Map<String, Pair<DriveItem, Recipe>> = emptyMap()
+    var loading by mutableStateOf<Set<String>>(emptySet()); private set
+    var loadErr by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    /** чете се списъкът на папката */
+    var listing by mutableStateOf(false); private set
+    private val gate = Semaphore(3)
     var settings by mutableStateOf(Settings()); private set
     var shop by mutableStateOf(ShopState()); private set
     var user by mutableStateOf<Map<String, RecipeUser>>(emptyMap()); private set
@@ -92,9 +109,20 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     private var toastJob: Job? = null
 
     init {
-        recipes = store.loadRecipes()
+        val (m0, moved) = store.loadMigrating()
         apply(store.load())
+        if (moved.isNotEmpty()) remap(moved.mapValues { "d:" + it.value })
+        driveItems = DocCache.loadList(ctx)
+        mine = m0
+        if (moved.isNotEmpty()) persist()
         if (!settings.onboarded && recipes.isEmpty()) stack[0] = Screen.Onboard
+        scope.launch {
+            val items = driveItems
+            val c = withContext(Dispatchers.IO) { items.mapNotNull { i -> DocCache.cached(ctx, i)?.let { i.rid to (i to it) } }.toMap() }
+            parsed = c + parsed; rebuild()
+            ensureLoaded(shop.selection.keys)
+            if (settings.folderId.isNotEmpty()) syncFolder(settings.folderId, settings.folderLink, quiet = true)
+        }
         timers = Timers.list(ctx)
         TimerBus.changed = { scope.launch { timers = Timers.list(ctx) } }
         WidgetBus.changed = { scope.launch { reloadState() } }
@@ -103,6 +131,24 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     private fun apply(d: AppData) {
         settings = d.settings; shop = d.shop; user = d.user; menu = d.menu; pantry = d.pantry
         soon = d.soon; hidden = d.hidden; log = d.log; cats = d.cats
+    }
+
+    /** Старите версии пазеха рецептите от папката с други id – местим любими, менюто, списъка, историята. */
+    private fun remap(ids: Map<String, String>) {
+        fun k(x: String) = ids[x] ?: x
+        user = user.entries.associate { k(it.key) to it.value }
+        menu = menu.mapValues { (_, v) -> v.map(::k).distinct() }
+        shop = shop.copy(selection = shop.selection.entries.associate { k(it.key) to it.value })
+        log = log.map { if (it.id in ids) it.copy(id = k(it.id)) else it }
+    }
+
+    private fun rebuild() {
+        val ids = mine.mapTo(HashSet()) { it.id }
+        val src = mine.mapNotNullTo(HashSet()) { it.sourceId.ifEmpty { null } }
+        recipes = mine + driveItems.filter { it.rid !in ids && it.id !in src }.map { i ->
+            parsed[i.rid]?.takeIf { it.first == i }?.second
+                ?: Recipe(i.rid, i.title.substringBeforeLast('.', i.title), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "folder", i.id, 0L, stub = true)
+        }
     }
 
     /** При връщане в приложението – уиджетът може да е отметнал нещо. */
@@ -151,7 +197,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     // ---------- запис ----------
     private fun persist() {
-        val r = recipes; val d = AppData(settings, shop, user, menu, pantry, soon, hidden, log, cats)
+        val r = mine; val d = AppData(settings, shop, user, menu, pantry, soon, hidden, log, cats)
         scope.launch(Dispatchers.IO) {
             synchronized(Store::class.java) { store.saveRecipes(r); store.save(d) }
             runCatching { ShopWidget.refresh(ctx) }
@@ -171,6 +217,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     fun inShop(id: String) = shop.selection.containsKey(id)
 
     fun toggleShop(r: Recipe, times: Int = 1) {
+        if (r.stub) loadDoc(r.id)
         shop = if (inShop(r.id)) shop.copy(selection = shop.selection - r.id)
         else shop.copy(selection = shop.selection + (r.id to times.coerceIn(1, 20)))
         persist()
@@ -212,7 +259,12 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     /** Избраните категории на рецептата, иначе отгатнатата. */
     fun catsOf(r: Recipe): List<String> {
         val x = u(r.id).cats
-        return if (x.isNotEmpty()) x.filter { it in cats } else listOfNotNull(Classify.guessCat(r, cats))
+        if (x.isNotEmpty()) return x.filter { it in cats }
+        // „Категории: Закуски, Десерти“ в документа
+        val words = r.meta.filter { it.key.startsWith("Категори", true) || it.key.equals("Ястие", true) }
+            .flatMap { it.value.split(',', ';', '/', '|') }.map { it.trim().lowercase() }.filter { it.length > 2 }
+        val fromDoc = cats.filter { c -> val cl = c.lowercase(); words.any { w -> w == cl || w.startsWith(cl.take(5)) || cl.startsWith(w.take(5)) } }
+        return fromDoc.ifEmpty { listOfNotNull(Classify.guessCat(r, cats)) }
     }
 
     fun toggleCat(r: Recipe, cat: String) {
@@ -293,6 +345,7 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         val sel = shop.selection.toMutableMap()
         counts.forEach { (id, n) -> sel[id] = maxOf(sel[id] ?: 0, n) }
         shop = shop.copy(selection = sel); persist()
+        ensureLoaded(counts.keys)
         showToast("${counts.size} ${if (counts.size == 1) "рецепта" else "рецепти"} в списъка")
     }
 
@@ -351,15 +404,15 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     // ---------- рецепти ----------
     /** Изтрива (ръчно добавена) или скрива (от папката) – с „Отмени“. */
     fun remove(r: Recipe) {
-        val oldRecipes = recipes; val oldShop = shop; val oldMenu = menu; val oldHidden = hidden
+        val oldMine = mine; val oldShop = shop; val oldMenu = menu; val oldHidden = hidden
         if (stack.lastOrNull() == Screen.Detail(r.id)) back()
         shop = shop.copy(selection = shop.selection - r.id)
         menu = menu.mapValues { (_, v) -> v - r.id }.filterValues { it.isNotEmpty() }
         val folder = r.source == "folder"
-        if (folder) hidden = hidden + r.sourceId else recipes = recipes.filter { it.id != r.id }
+        if (folder) hidden = hidden + r.sourceId else mine = mine.filter { it.id != r.id }
         persist()
         showToast(if (folder) "Скрита: ${r.title}" else "Изтрита: ${r.title}", "Отмени" to {
-            recipes = oldRecipes; shop = oldShop; menu = oldMenu; hidden = oldHidden; persist()
+            mine = oldMine; shop = oldShop; menu = oldMenu; hidden = oldHidden; persist()
         })
     }
 
@@ -374,12 +427,12 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
     }
 
     private fun upsert(newOnes: List<Recipe>) {
-        val list = recipes.toMutableList()
+        val list = mine.toMutableList()
         for (n in newOnes) {
             val i = list.indexOfFirst { (n.sourceId.isNotEmpty() && it.sourceId == n.sourceId) || (it.source == "manual" && n.source == "manual" && it.title == n.title) }
             if (i >= 0) list[i] = n.copy(id = list[i].id, addedAt = list[i].addedAt) else list += n
         }
-        recipes = list
+        mine = list
     }
 
     private fun newId() = UUID.randomUUID().toString().take(12)
@@ -415,48 +468,79 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         scope.launch { syncFolder(id, settings.folderLink) }
     }
 
-    private suspend fun syncFolder(folderId: String, link: String): Boolean {
-        val result = work("Чета папката…") {
-            val (name, entries) = Importer.listFolder(folderId)
-            // една стъпка навътре в подпапките
-            val all = entries.filter { it.kind != Importer.Kind.FOLDER }.toMutableList()
-            entries.filter { it.kind == Importer.Kind.FOLDER }.take(10).forEach { f ->
-                runCatching { Importer.listFolder(f.id).second }.getOrNull()?.let { sub -> all += sub.filter { it.kind != Importer.Kind.FOLDER } }
-            }
-            val now = System.currentTimeMillis()
-            val parsed = mutableListOf<Recipe>()
-            var failed = 0
-            all.forEachIndexed { i, e ->
-                busyText = "Зареждам ${i + 1} от ${all.size}…"
-                try {
-                    val text = if (e.kind == Importer.Kind.DOC) Importer.docText(e.id) else Importer.fileText(ctx, e.id)
-                    val title = e.title.substringBeforeLast('.', e.title)
-                    parsed += RecipeParser.parse(text, title, "folder", e.id, newId(), now)
-                } catch (_: Exception) { failed++ }
-            }
-            Triple(name, parsed, failed)
-        } ?: return false
-        val (name, parsed, failed) = result
-        // рецептите от папката: заменяме, махаме изтритите, ръчните остават
-        val keepIds = parsed.map { it.sourceId }.toSet()
-        val before = recipes.filter { it.source == "folder" && it.sourceId !in keepIds }.map { it.id }.toSet()
-        recipes = recipes.filter { it.id !in before }
-        upsert(parsed)
-        shop = shop.copy(selection = shop.selection.filterKeys { k -> recipes.any { it.id == k } })
+    /**
+     * Чете само списъка на папката (имена, id, дата) – без съдържанието.
+     * Каквото е в Drive, това се вижда: изтритите документи изчезват.
+     */
+    private suspend fun syncFolder(folderId: String, link: String, quiet: Boolean = false): Boolean {
+        if (listing) return false
+        listing = true
+        val res = try {
+            if (quiet) runCatching { withContext(Dispatchers.IO) { listAll(folderId) } }.getOrNull()
+            else work("Чета папката…") { listAll(folderId) }
+        } finally { listing = false }
+        res ?: return false
+        val (name, items) = res
+        driveItems = items
+        parsed = parsed.filter { (rid, p) -> items.any { it.rid == rid && it == p.first } }
+        loadErr = emptyMap()
+        rebuild()
+        val alive = recipes.mapTo(HashSet()) { it.id }
+        shop = shop.copy(selection = shop.selection.filterKeys { it in alive })
         settings = settings.copy(folderId = folderId, folderLink = link, folderName = name.ifEmpty { "Рецепти" }, lastSync = System.currentTimeMillis(), onboarded = true)
         persist()
-        showToast(
-            if (failed > 0) "Заредени ${parsed.size}, неуспешни $failed"
-            else if (parsed.isEmpty()) "Папката е празна" else "Заредени ${parsed.size} рецепти"
-        )
+        withContext(Dispatchers.IO) { DocCache.saveList(ctx, items); DocCache.prune(ctx, items) }
+        if (!quiet) showToast(if (items.isEmpty()) "Папката е празна" else "В папката: ${items.size} рецепти")
         return true
     }
 
+    private fun listAll(folderId: String): Pair<String, List<DriveItem>> {
+        val (name, entries) = Importer.listFolder(folderId)
+        // една стъпка навътре в подпапките
+        val all = entries.filter { it.kind != Importer.Kind.FOLDER }.toMutableList()
+        entries.filter { it.kind == Importer.Kind.FOLDER }.take(10).forEach { f ->
+            runCatching { Importer.listFolder(f.id).second }.getOrNull()?.let { sub -> all += sub.filter { it.kind != Importer.Kind.FOLDER } }
+        }
+        return name to all.distinctBy { it.id }.map { DriveItem(it.id, it.title, it.kind == Importer.Kind.DOC, it.modified) }
+    }
+
+    /** Отваряне на рецепта от Drive: тегли се едва сега, асинхронно. */
+    fun loadDoc(rid: String) {
+        val item = driveItems.firstOrNull { it.rid == rid } ?: return
+        if (rid in loading || parsed[rid]?.first == item) return
+        loading = loading + rid; loadErr = loadErr - rid
+        scope.launch {
+            val r = try {
+                gate.withPermit { withContext(Dispatchers.IO) { DocCache.cached(ctx, item) ?: fetch(item) } }
+            } catch (e: ImportException) { loadErr = loadErr + (rid to (e.message ?: "")); null
+            } catch (e: OutOfMemoryError) { loadErr = loadErr + (rid to "Документът е твърде голям."); null
+            } catch (e: Exception) { loadErr = loadErr + (rid to "Няма връзка с Google Drive. Провери интернета."); null }
+            loading = loading - rid
+            if (r != null) { parsed = parsed + (rid to (item to r)); rebuild() }
+        }
+    }
+
+    private fun fetch(item: DriveItem): Recipe {
+        if (item.doc) {
+            val (text, imgs) = DocCache.download(ctx, item)
+            return DocCache.parse(text, item, imgs)
+        }
+        val text = Importer.fileText(ctx, item.id)
+        DocCache.save(ctx, item, text, emptyList())
+        return DocCache.parse(text, item, emptyList())
+    }
+
+    /** За списъка за пазаруване и т.н. – нужни са продуктите. */
+    fun ensureLoaded(ids: Collection<String>) {
+        ids.filter { it.startsWith("d:") && recipe(it)?.stub == true }.forEach { loadDoc(it) }
+    }
+
     fun disconnectFolder() {
-        recipes = recipes.filter { it.source != "folder" }
+        driveItems = emptyList(); parsed = emptyMap(); rebuild()
         shop = shop.copy(selection = shop.selection.filterKeys { k -> recipes.any { it.id == k } })
         settings = settings.copy(folderId = "", folderLink = "", folderName = "", lastSync = 0)
         persist()
+        scope.launch(Dispatchers.IO) { DocCache.clearList(ctx); DocCache.prune(ctx, emptyList()) }
         showToast("Папката е откачена")
     }
 
@@ -561,12 +645,14 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         val r = recipe(id) ?: return onDone(false)
         if (!driveOn) return onDone(false)
         val hook = settings.driveHook; val folder = settings.folderId
-        val docId = if (r.source == "folder") r.sourceId else null
+        // документът е в папката → обновяваме него; иначе – нов документ
+        val docId = r.sourceId.takeIf { s -> s.isNotEmpty() && driveItems.any { it.id == s } }
         scope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { DriveUp.upload(hook, folder, r, docId) } }
             res.onSuccess { newId ->
-                if (r.source == "manual") {
-                    recipes = recipes.map { if (it.id == id) it.copy(source = "folder", sourceId = newId) else it }
+                if (r.source == "manual" && r.sourceId != newId) {
+                    // остава моя; копието в Drive не се показва втори път
+                    mine = mine.map { if (it.id == id) it.copy(sourceId = newId) else it }
                     persist()
                 }
                 onDone(true)
@@ -585,7 +671,8 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
 
     /** Всички ръчно добавени рецепти наведнъж (от Настройки). */
     fun pushAllManual() {
-        val ids = recipes.filter { it.source == "manual" }.map { it.id }
+        val inFolder = driveItems.mapTo(HashSet()) { it.id }
+        val ids = mine.filter { it.sourceId !in inFolder }.map { it.id }
         if (ids.isEmpty() || !driveOn) return
         driveBusy = true
         var left = ids.size; var ok = 0
@@ -607,14 +694,14 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         val ingredients = ings.map { (n, q) -> Ingredient(n.replaceFirstChar { it.uppercase() }, q) }
         val st = steps.map { RecipeParser.parse("## Приготвяне\n1. $it", "", "", "", "", 0).steps.firstOrNull() ?: Step("", it) }
         if (old != null) {
-            recipes = recipes.map { if (it.id == id) old.copy(title = t, meta = meta, ingredients = ingredients, steps = st) else it }
+            putMine(old.copy(title = t, meta = meta, ingredients = ingredients, steps = st))
             if (chosen != null) setCats(old.id, chosen)
             persist(); back(); showToast("Запазено")
-            pushToDrive(old.id, quiet = old.source == "folder")
+            pushToDrive(old.id, quiet = true)
         } else {
             val r = Recipe(id = newId(), title = t, meta = meta, intro = emptyList(), ingredients = ingredients, steps = st, notes = emptyList(),
                 source = "manual", sourceId = "", addedAt = System.currentTimeMillis())
-            recipes = recipes + r
+            mine = mine + r
             if (chosen != null) setCats(r.id, chosen)
             settings = settings.copy(onboarded = true)
             persist()
@@ -629,16 +716,20 @@ class AppModel(private val ctx: Context, private val scope: CoroutineScope) {
         val old = recipe(id) ?: return
         val p = RecipeParser.parse(text, old.title, old.source, old.sourceId, id, old.addedAt)
         if (p.ingredients.isEmpty() && p.steps.isEmpty()) { showToast("Няма продукти и стъпки – провери текста"); return }
-        recipes = recipes.map {
-            if (it.id == id) old.copy(title = p.title, meta = p.meta, intro = p.intro, ingredients = p.ingredients, steps = p.steps, notes = p.notes) else it
-        }
+        putMine(old.copy(title = p.title, meta = p.meta, intro = p.intro, ingredients = p.ingredients, steps = p.steps, notes = p.notes))
         persist(); back(); showToast("Запазено")
-        pushToDrive(id, quiet = old.source == "folder")
+        pushToDrive(id, quiet = true)
     }
 
     fun renameRecipe(id: String, title: String) {
         val t = title.trim(); if (t.isEmpty()) return
-        recipes = recipes.map { if (it.id == id) it.copy(title = t) else it }; persist()
+        recipe(id)?.let { putMine(it.copy(title = t)) }; persist()
+    }
+
+    /** Запис на моя рецепта. Поправена рецепта от Drive става мое копие със същото id (любими, менюто остават). */
+    private fun putMine(r: Recipe) {
+        val x = if (r.source == "folder") r.copy(source = "manual", stub = false, addedAt = System.currentTimeMillis()) else r
+        mine = if (mine.any { it.id == x.id }) mine.map { if (it.id == x.id) x else it } else mine + x
     }
 
     private fun afterImport(list: List<Recipe>, failed: Int, edit: Boolean = false) {

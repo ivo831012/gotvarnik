@@ -30,7 +30,10 @@ import bg.anastasov.gotvarnik.sys.Photos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val photoCache = HashMap<String, ImageBitmap>()
+/** снимките, които сам си сложил – в паметта най-много ~24 MB */
+private val photoCache = object : android.util.LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
 
 /** Снимка от паметта (с кеш), зарежда се във фонов режим. */
 @Composable
@@ -38,10 +41,39 @@ fun rememberPhoto(path: String, maxPx: Int = 900): ImageBitmap? {
     var bmp by remember(path) { mutableStateOf(photoCache["$path@$maxPx"]) }
     LaunchedEffect(path) {
         if (path.isNotEmpty() && bmp == null) {
-            bmp = withContext(Dispatchers.IO) { Photos.load(path, maxPx)?.asImageBitmap() }?.also { photoCache["$path@$maxPx"] = it }
+            bmp = withContext(Dispatchers.IO) { Photos.load(path, maxPx)?.asImageBitmap() }?.also { photoCache.put("$path@$maxPx", it) }
         }
     }
     return if (path.isEmpty()) null else bmp
+}
+
+/**
+ * Снимка от файл или адрес през Coil: смалена до [px], кеш на диска с лимит.
+ * Докато се зарежда или ако няма – [placeholder].
+ */
+@Composable
+fun NetImage(src: String, modifier: Modifier, px: Int, contentScale: ContentScale = ContentScale.Crop, placeholder: @Composable () -> Unit = {}) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var ok by remember(src) { mutableStateOf(false) }
+    Box(modifier) {
+        if (!ok) placeholder()
+        if (src.isNotEmpty()) coil.compose.AsyncImage(
+            model = remember(src, px) {
+                coil.request.ImageRequest.Builder(ctx).data(if (src.startsWith("http")) src else java.io.File(src))
+                    .size(px).crossfade(200).build()
+            },
+            contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = contentScale,
+            onSuccess = { ok = true }, onError = { ok = false },
+        )
+    }
+}
+
+/** Голям фон с иконка – когато рецептата няма снимка. */
+@Composable
+fun ArtPlaceholder(r: Recipe, iconSize: Dp = 40.dp) {
+    val c = LocalColors.current
+    val (bg, fg) = tileColors(c, r.title)
+    Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.Center) { Icon(Ic.food(Classify.icon(r)), fg.copy(alpha = 0.8f), iconSize) }
 }
 
 /** Иконка на рецептата (или снимката ѝ). */

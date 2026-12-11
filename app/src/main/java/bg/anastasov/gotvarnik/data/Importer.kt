@@ -150,7 +150,7 @@ object Importer {
 
     // ---------- Google Drive по линк ----------
 
-    data class DriveEntry(val id: String, val title: String, val kind: Kind)
+    data class DriveEntry(val id: String, val title: String, val kind: Kind, val modified: String = "")
     enum class Kind { DOC, FILE, FOLDER }
 
     fun folderIdFrom(link: String): String? {
@@ -185,13 +185,19 @@ object Importer {
                 if (code == 401 || code == 403 || code == 404) throw ImportException(NOT_SHARED)
                 if (code !in 200..299) throw IOException("HTTP $code")
                 val type = c.contentType ?: ""
-                return type to c.inputStream.use { it.readBytes() }
+                if (c.contentLengthLong > MAX_BYTES) throw ImportException("Файлът е твърде голям (над 25 MB).")
+                return type to c.inputStream.use { inp ->
+                    val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(16384); var n = 0L
+                    while (true) { val k = inp.read(buf); if (k < 0) break; n += k; if (n > MAX_BYTES) throw ImportException("Файлът е твърде голям (над 25 MB)."); out.write(buf, 0, k) }
+                    out.toByteArray()
+                }
             } finally { c.disconnect() }
         }
         throw IOException("Твърде много пренасочвания")
     }
 
-    const val NOT_SHARED = "Папката или файлът не са споделени „Всеки с връзката“."
+    const val NOT_SHARED = DriveDoc.NOT_SHARED
+    private const val MAX_BYTES = 25L * 1024 * 1024
 
     private fun unescape(s: String): String = s
         .replace(Regex("""&#(\d+);""")) { it.groupValues[1].toInt().toChar().toString() }
@@ -200,7 +206,7 @@ object Importer {
 
     /** Списък с файловете в споделена папка (без вход с Google). */
     fun listFolder(folderId: String): Pair<String, List<DriveEntry>> {
-        val (_, bytes) = try { get("https://drive.google.com/embeddedfolderview?id=$folderId#list") }
+        val (_, bytes) = try { get("${DriveDoc.driveBase}/embeddedfolderview?id=$folderId#list") }
         catch (e: ImportException) { throw e }
         catch (e: Exception) { throw ImportException("Няма връзка с Google Drive. Провери интернета.") }
         val html = String(bytes, Charsets.UTF_8)
@@ -219,7 +225,8 @@ object Importer {
                 href.contains("/document/") -> Kind.DOC
                 else -> Kind.FILE
             }
-            out += DriveEntry(id, title, kind)
+            val mod = Regex("""flip-entry-last-modified"><div>(.*?)</div>""", RegexOption.DOT_MATCHES_ALL).find(ch)?.groupValues?.get(1)?.let { unescape(it).trim() } ?: ""
+            out += DriveEntry(id, title, kind, mod)
         }
         if (out.isEmpty() && !html.contains("flip-entries")) throw ImportException(NOT_SHARED)
         return folderName to out
@@ -227,9 +234,10 @@ object Importer {
 
     /** Google Doc → Markdown (или обикновен текст, ако Markdown не мине). */
     fun docText(docId: String): String {
-        for (fmt in listOf("md", "txt")) {
+        // „md“ вгражда снимките като base64 (MB) – затова само чист текст
+        for (fmt in listOf("txt")) {
             try {
-                val (type, bytes) = get("https://docs.google.com/document/d/$docId/export?format=$fmt")
+                val (type, bytes) = get("${DriveDoc.docsBase}/document/d/$docId/export?format=$fmt")
                 if (type.contains("text/html")) continue
                 var s = String(bytes, Charsets.UTF_8)
                 if (s.startsWith("\uFEFF")) s = s.substring(1)
@@ -244,7 +252,7 @@ object Importer {
 
     /** Обикновен файл в Drive (PDF, Word, текст). */
     fun fileText(ctx: Context, fileId: String): String {
-        val (type, bytes) = get("https://drive.google.com/uc?export=download&id=$fileId")
+        val (type, bytes) = get("${DriveDoc.driveBase}/uc?export=download&id=$fileId")
         if (type.contains("text/html")) throw ImportException(NOT_SHARED)
         return textFromBytes(ctx, bytes)
     }

@@ -226,20 +226,18 @@ fun HomeScreen(m: AppModel, onAdd: () -> Unit) {
 private fun RecipeTile(m: AppModel, r: Recipe, minutes: Int?, onLong: () -> Unit) {
     val c = LocalColors.current
     val u = m.u(r.id)
-    val photo = rememberPhoto(u.photo, 600)
+    val drive = r.source == "folder"
+    // своя снимка → първата снимка от документа (ако е отварян) → малката снимка от Drive
+    val src = u.photo.ifEmpty { r.images.firstOrNull() ?: if (drive) bg.anastasov.gotvarnik.data.DriveDoc.thumbUrl(r.sourceId) else "" }
     Column(Modifier.fillMaxWidth().heightIn(min = 150.dp).pressLong({ m.go(Screen.Detail(r.id)) }, onLong).card(c)) {
-        if (photo != null) {
-            Box(Modifier.fillMaxWidth().height(96.dp)) {
-                Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { Badges(m, r) }
+        Box(Modifier.fillMaxWidth().height(96.dp)) {
+            NetImage(src, Modifier.fillMaxSize(), 400) { ArtPlaceholder(r) }
+            Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(24.dp).clip(CircleShape).background(c.surface.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
+                Icon(if (drive) Ic.cloud else Ic.phone, c.inkMuted, 14.dp)
             }
+            Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { Badges(m, r) }
         }
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (photo == null) Row(verticalAlignment = Alignment.Top) {
-                RecipeArt(r, "", 44.dp)
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { Badges(m, r) }
-            }
             Txt(r.title, T.bodyStrong.copy(fontWeight = T.heading.fontWeight), c.ink, maxLines = 3)
             val time = minutes?.let { if (it >= 60) "${it / 60} ч" + (if (it % 60 > 0) " ${it % 60} мин" else "") else "$it мин" } ?: r.shortTime
             val sub = listOfNotNull(time, "${r.realIngredients.size} продукта".takeIf { r.realIngredients.isNotEmpty() }).joinToString(" · ")

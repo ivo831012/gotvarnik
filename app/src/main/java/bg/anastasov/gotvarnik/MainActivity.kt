@@ -20,12 +20,38 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        setupImages()
+        testServer(intent)
         model = shared ?: AppModel(applicationContext, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { shared = it }
         setContent { App(model) }
         if (savedInstanceState == null) handleIntent(intent)
     }
 
+    /** Coil: смалени снимки, кеш на диска до 50 MB, в паметта до 15% от наличната. */
+    private fun setupImages() {
+        if (imagesReady) return
+        imagesReady = true
+        coil.Coil.setImageLoader(
+            coil.ImageLoader.Builder(applicationContext)
+                .memoryCache { coil.memory.MemoryCache.Builder(applicationContext).maxSizePercent(0.15).build() }
+                .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(50L * 1024 * 1024).build() }
+                .respectCacheHeaders(false)
+                .build()
+        )
+    }
+
+    /** Само за проверката на емулатора: фалшив „Drive“ на компютъра (10.0.2.2). */
+    private fun testServer(i: Intent?) {
+        val base = i?.getStringExtra("drive_base") ?: return
+        val emu = Build.FINGERPRINT.contains("generic") || Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")
+        if (emu && base.startsWith("http://10.0.2.2:")) {
+            bg.anastasov.gotvarnik.data.DriveDoc.driveBase = base
+            bg.anastasov.gotvarnik.data.DriveDoc.docsBase = base
+        }
+    }
+
     companion object {
+        private var imagesReady = false
         /** Един модел за целия процес – оцелява при завъртане на екрана. */
         private var shared: AppModel? = null
         const val OPEN_SHOP = "bg.anastasov.gotvarnik.OPEN_SHOP"

@@ -70,6 +70,10 @@ fun DetailScreen(m: AppModel, r: Recipe) {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) m.setPhoto(r.id, Photos.cameraUri(ctx)) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { m.setPhoto(r.id, it) } }
     val photo = rememberPhoto(u.photo, 1200)
+    // без своя снимка – първата снимка от документа в Drive
+    val docImg = if (u.photo.isEmpty()) r.images.firstOrNull() else null
+    val hasBanner = photo != null || docImg != null
+    androidx.compose.runtime.LaunchedEffect(r.id, r.stub) { if (r.stub) m.loadDoc(r.id) }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
@@ -79,13 +83,14 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                     .background(c.header).padding(bottom = 24.dp),
             ) {
                 Box(Modifier.fillMaxWidth()) {
-                    if (photo != null) {
-                        Image(photo, null, Modifier.fillMaxWidth().height(260.dp), contentScale = ContentScale.Crop)
+                    if (hasBanner) {
+                        if (photo != null) Image(photo, null, Modifier.fillMaxWidth().height(260.dp), contentScale = ContentScale.Crop)
+                        else NetImage(docImg!!, Modifier.fillMaxWidth().height(260.dp), 1000) { ArtPlaceholder(r, 64.dp) }
                         Box(Modifier.fillMaxWidth().height(260.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, Color.Transparent, c.header))))
                     }
                     Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val btnBg = if (photo != null) Color.Black.copy(alpha = 0.35f) else c.onHeader.copy(alpha = 0.18f)
-                        val btnFg = if (photo != null) Color.White else c.onHeader
+                        val btnBg = if (hasBanner) Color.Black.copy(alpha = 0.35f) else c.onHeader.copy(alpha = 0.18f)
+                        val btnFg = if (hasBanner) Color.White else c.onHeader
                         RoundIconButton(Ic.back, { m.back() }, btnBg, btnFg)
                         Spacer(Modifier.weight(1f))
                         RoundIconButton(if (u.fav) Ic.heartFill else Ic.heart, { m.toggleFav(r.id) }, btnBg, if (u.fav) Color(0xFFFF6B7A) else btnFg)
@@ -95,7 +100,7 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                     }
                 }
                 Column(Modifier.padding(start = 20.dp, end = 16.dp)) {
-                Spacer(Modifier.height(if (photo != null) 0.dp else 14.dp))
+                Spacer(Modifier.height(if (hasBanner) 0.dp else 14.dp))
                 Txt(r.title, T.big, c.onHeader)
                 if (r.meta.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -131,6 +136,8 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                     }
                 }
             }
+
+            if (r.stub) DocLoading(m, r)
 
             // порции
             if (r.realIngredients.isNotEmpty()) {
@@ -176,6 +183,10 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                 }
             }
 
+            // снимките от документа
+            val gallery = if (docImg != null) r.images.drop(1) else r.images
+            if (gallery.isNotEmpty()) Gallery(gallery)
+
             // раздели
             Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Продукти · ${r.realIngredients.size}", tab == 0) { tab = 0 }
@@ -192,7 +203,7 @@ fun DetailScreen(m: AppModel, r: Recipe) {
             ) { t ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (t == 0) {
-                        if (r.ingredients.isEmpty()) Txt("Не открих списък с продукти в тази рецепта.", T.body, c.inkMuted, Modifier.padding(8.dp))
+                        if (r.ingredients.isEmpty()) { if (!r.stub) Txt("Не открих списък с продукти в тази рецепта.", T.body, c.inkMuted, Modifier.padding(8.dp)) }
                         else Column(Modifier.fillMaxWidth().card(c).padding(horizontal = 16.dp, vertical = 4.dp)) {
                             r.ingredients.forEachIndexed { i, ing ->
                                 if (ing.isGroup) {
@@ -221,7 +232,7 @@ fun DetailScreen(m: AppModel, r: Recipe) {
                         }
                         if (r.ingredients.isNotEmpty()) Txt("Докосни продукт, който вече имаш вкъщи.", T.caption, c.inkMuted, Modifier.padding(start = 6.dp))
                     } else {
-                        if (r.steps.isEmpty()) Txt("Не открих стъпки в тази рецепта.", T.body, c.inkMuted, Modifier.padding(8.dp))
+                        if (r.steps.isEmpty() && !r.stub) Txt("Не открих стъпки в тази рецепта.", T.body, c.inkMuted, Modifier.padding(8.dp))
                         r.steps.forEachIndexed { i, st ->
                             val d = i in done
                             val numBg by animateColorAsState(if (d) c.primary else c.primarySoft, label = "n")
@@ -310,6 +321,52 @@ fun DetailScreen(m: AppModel, r: Recipe) {
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Откажи", { confirmDelete = false }, Modifier.weight(1f), kind = BtnKind.Ghost)
                 PillButton("Премахни", { confirmDelete = false; m.delete(r); m.back() }, Modifier.weight(1f), kind = BtnKind.Danger, icon = Ic.trash)
+            }
+        }
+    }
+}
+
+/** Рецепта от Drive, която още се тегли (или не стана). */
+@Composable
+private fun DocLoading(m: AppModel, r: Recipe) {
+    val c = LocalColors.current
+    val err = m.loadErr[r.id]
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().card(c).padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (err == null) {
+            Spinner(c.primary)
+            Txt("Зареждам рецептата от Google Drive…", T.body, c.inkMuted, align = TextAlign.Center)
+        } else {
+            Icon(Ic.cloud, c.danger, 28.dp)
+            Txt(err, T.body, c.ink, align = TextAlign.Center)
+            PillButton("Опитай пак", { m.loadDoc(r.id) }, icon = Ic.refresh, compact = true)
+        }
+    }
+}
+
+/** „Снимки“ – умалени, зареждат се, когато се покажат; докосване – на цял екран. */
+@Composable
+private fun Gallery(images: List<String>) {
+    val c = LocalColors.current
+    var open by remember { mutableStateOf<String?>(null) }
+    Txt("СНИМКИ", T.kicker, c.primaryText, Modifier.padding(start = 22.dp, top = 18.dp, bottom = 8.dp))
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(images.size) { i ->
+            val src = images[i]
+            NetImage(src, Modifier.size(150.dp, 120.dp).clip(RoundedCornerShape(16.dp)).press({ open = src }, scaleTo = 0.97f), 500) {
+                Box(Modifier.fillMaxSize().background(c.surfaceSoft))
+            }
+        }
+    }
+    open?.let { src ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { open = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black).press({ open = null }, scaleTo = 1f), contentAlignment = Alignment.Center) {
+                NetImage(src, Modifier.fillMaxSize(), 1000, ContentScale.Fit)
             }
         }
     }

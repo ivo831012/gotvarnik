@@ -16,6 +16,7 @@ object RecipeParser {
     private val bulletRx = Regex("""^(?:[-*•●▪◦·–—+]|\d{1,2}[.)]|\(\d{1,2}\))\s*""")
     private val numRx = Regex("""^(?:\d{1,2}\s+)?(?:\d{1,2}[.)]|\(\d{1,2}\))\s*""")
     /** Служебни редове от PDF/картинка на Готварник. */
+    private val metaAnywhere = listOf("Източник", "Категории", "Категория", "Source", "Ястие", "Кухня")
     private val junkRx = Regex("""^(готварник\s*·\s*рецепта|— изпратено от готварник|изпратено от готварник|докосни продукт.*)$""", RegexOption.IGNORE_CASE)
     private val connectRx = Regex("""(,|\(|\s(и|или|с|със|на|в|във|за|от|по|до|като|но|а|че)|[-–])$""", RegexOption.IGNORE_CASE)
 
@@ -55,6 +56,12 @@ object RecipeParser {
             if (junkRx.matches(l)) continue
 
             val bare = l.replace(bulletRx, "").trim().trimEnd(':').trim()
+            // „Източник:“, „Категории:“ – където и да са в документа, отиват в детайлите
+            if (sec != Sec.HEAD) {
+                val kv = splitKv(bare)
+                if (kv != null && metaAnywhere.any { kv.first.equals(it, true) }) { meta += Meta(kv.first, kv.second); continue }
+            }
+            if (bare.equals("Снимки", true)) continue
             val low = bare.lowercase()
             val shortLine = bare.length <= 40
             val looksHeader = isHeading || (shortLine && !l.contains(": ") && !bulletRx.containsMatchIn(l.take(3)))

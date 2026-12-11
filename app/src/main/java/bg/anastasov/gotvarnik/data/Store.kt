@@ -67,12 +67,72 @@ class Store(context: Context) {
     private val recipesFile = File(dir, "recipes.json")
     private val stateFile = File(dir, "state.json")
 
-    fun loadRecipes(): List<Recipe> = try {
-        if (!recipesFile.exists()) emptyList() else {
-            val a = JSONArray(recipesFile.readText())
-            (0 until a.length()).mapNotNull { runCatching { Recipe.fromJson(a.getJSONObject(it)) }.getOrNull() }
+    /** Само моите рецепти. Старите копия на рецепти от папката се изхвърлят при първото зареждане. */
+    fun loadRecipes(): List<Recipe> = loadMigrating(rewrite = false).first
+
+    /**
+     * Чете файла на части (JsonReader) – старите версии пазеха тук и рецептите от Drive,
+     * понякога с вградени снимки, и файлът можеше да е стотици MB.
+     * Връща моите рецепти и съответствие „старо id → id на документа“ за рецептите от папката.
+     */
+    fun loadMigrating(rewrite: Boolean = true): Pair<List<Recipe>, Map<String, String>> {
+        if (!recipesFile.exists()) return emptyList<Recipe>() to emptyMap()
+        val mine = ArrayList<Recipe>()
+        val moved = HashMap<String, String>()
+        try {
+            android.util.JsonReader(recipesFile.bufferedReader()).use { jr ->
+                jr.beginArray()
+                while (jr.hasNext()) {
+                    val r = runCatching { readRecipe(jr) }.getOrNull() ?: continue
+                    if (r.source == "manual") mine += r
+                    else if (r.sourceId.isNotEmpty()) moved[r.id] = r.sourceId
+                }
+                jr.endArray()
+            }
+        } catch (_: Throwable) { }
+        if (rewrite && moved.isNotEmpty()) runCatching { saveRecipes(mine) }
+        return mine to moved
+    }
+
+    private fun readRecipe(jr: android.util.JsonReader): Recipe? {
+        var id = ""; var title = ""; var source = "manual"; var sourceId = ""; var addedAt = 0L
+        var meta = emptyList<Meta>(); var intro = emptyList<String>(); var ings = emptyList<Ingredient>()
+        var steps = emptyList<Step>(); var notes = emptyList<String>()
+        fun strList(): List<String> { val l = ArrayList<String>(); jr.beginArray(); while (jr.hasNext()) l += jr.nextString(); jr.endArray(); return l }
+        fun rows(): List<List<String>> {
+            val l = ArrayList<List<String>>(); jr.beginArray()
+            while (jr.hasNext()) {
+                val row = ArrayList<String>(); jr.beginArray()
+                while (jr.hasNext()) row += when (jr.peek()) {
+                    android.util.JsonToken.BOOLEAN -> jr.nextBoolean().toString()
+                    android.util.JsonToken.NULL -> { jr.nextNull(); "" }
+                    else -> jr.nextString()
+                }
+                jr.endArray(); l += row
+            }
+            jr.endArray(); return l
         }
-    } catch (_: Exception) { emptyList() }
+        jr.beginObject()
+        // рецептите от папката не ни трябват – пропускаме тежките полета, без да ги четем в паметта
+        while (jr.hasNext()) {
+            when (jr.nextName()) {
+                "id" -> id = jr.nextString()
+                "title" -> title = jr.nextString()
+                "source" -> source = jr.nextString()
+                "sourceId" -> sourceId = jr.nextString()
+                "addedAt" -> addedAt = jr.nextLong()
+                "meta" -> if (source != "manual") jr.skipValue() else meta = rows().map { Meta(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }) }
+                "intro" -> if (source != "manual") jr.skipValue() else intro = strList()
+                "ingredients" -> if (source != "manual") jr.skipValue() else ings = rows().map { Ingredient(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }, it.getOrElse(2) { "false" } == "true") }
+                "steps" -> if (source != "manual") jr.skipValue() else steps = rows().map { Step(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }) }
+                "notes" -> if (source != "manual") jr.skipValue() else notes = strList()
+                else -> jr.skipValue()
+            }
+        }
+        jr.endObject()
+        if (id.isEmpty()) return null
+        return Recipe(id, title, meta, intro, ings, steps, notes, source, sourceId, addedAt)
+    }
 
     fun saveRecipes(list: List<Recipe>) {
         writeAtomic(recipesFile, JSONArray(list.map { it.toJson() }).toString())

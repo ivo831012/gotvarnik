@@ -53,7 +53,7 @@ class ShopWidget : AppWidgetProvider() {
         private fun views(ctx: Context, id: Int): RemoteViews {
             val store = Store(ctx)
             val d = store.load()
-            val items = Shopping.full(store.loadRecipes(), d.shop)
+            val items = Shopping.full(DocCache.withDrive(ctx, store.loadRecipes(), d.shop.selection.keys), d.shop)
             val left = items.count { it.key !in d.shop.checked }
             return RemoteViews(ctx.packageName, R.layout.widget_shop).apply {
                 setTextViewText(R.id.w_count, if (items.isEmpty()) "" else "$left от ${items.size}")
@@ -87,7 +87,7 @@ class ShopWidgetService : RemoteViewsService() {
         override fun onDataSetChanged() {
             val store = Store(ctx)
             val d = store.load()
-            val all = Shopping.full(store.loadRecipes(), d.shop)
+            val all = Shopping.full(DocCache.withDrive(ctx, store.loadRecipes(), d.shop.selection.keys), d.shop)
             rows = all.map { Row(it.key, it.name, it.qty, it.key in d.shop.checked) }.sortedBy { it.on }
         }
         override fun getCount() = rows.size
